@@ -19,10 +19,10 @@
         {
           "version": "1.2.0",
           "buildVersion": "3",
-          "date": "2026-12-15T15:00:00Z",
-          "localizedDescription": "Hỗ trợ cập nhật 1 chạm qua SideStore + Kho tải LUT Online ngay trong app (không cần cài lại).",
+          "date": "2026-12-15T15:12:48Z",
+          "localizedDescription": "ci: use macos-latest runner for faster queue",
           "downloadURL": "https://github.com/ndl1602/LuminaProCamera/releases/download/v1.2.0/LuminaPro.ipa",
-          "size": 5900000,
+          "size": 5929716,
           "minOSVersion": "17.0"
         }
       ],
