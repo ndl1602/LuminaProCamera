@@ -1,0 +1,875 @@
+import AVFoundation
+import CoreImage
+import CoreMotion
+import Photos
+import SwiftUI
+import UIKit
+
+/// Main AVFoundation + Metal + CoreMotion camera controller engineered for iPhone 15 Pro.
+final class CameraManager: NSObject, ObservableObject {
+    // MARK: - Published UI State
+    @Published var isAuthorized = false
+    @Published var permissionDenied = false
+    @Published var statusToast: String?
+    @Published var isCapturing = false
+    @Published var lastCapturedThumbnail: UIImage?
+    @Published var isUsingFrontCamera = false
+
+    // Instant & Hybrid Mode
+    @Published var isProMode = false
+    @Published var selectedLUT: LUTPreset = .none {
+        didSet { updateActiveLUT() }
+    }
+    @Published var lutIntensity: Double = 0.85
+    @Published var toneStyle = ToneStyle()
+    @Published var filmLook = FilmLook()
+
+    // Framing & Capture Settings
+    @Published var captureMode: CaptureMode = .photo
+    @Published var frameStyle: FrameStyle = .none
+    @Published var isRecordingVideo = false
+    @Published var recordingSeconds: Int = 0
+    @Published var focalLength: FocalLengthOption = .mm24
+    @Published var aspectRatio: AspectRatioOption = .ratio4x3
+    @Published var captureQuality: CaptureQuality = .heif48
+    @Published var flashMode: AVCaptureDevice.FlashMode = .off
+    @Published var timerMode: TimerMode = .off
+    @Published var gridStyle: GridStyle = .thirds
+    @Published var countdownRemaining: Int = 0
+    @Published var isProRAWSupported = false
+
+    // Pro Manual Controls
+    @Published var activeProParam: ProDialParameter = .ev
+    @Published var evBias: Double = 0.0
+    @Published var isManualExposure = false
+    @Published var isoValue: Float = 100
+    @Published var minISO: Float = 32
+    @Published var maxISO: Float = 3200
+    @Published var shutterSpeedSeconds: Double = 1.0 / 120.0
+    @Published var isManualWB = false
+    @Published var wbKelvin: Float = 5500
+    @Published var isManualFocus = false
+    @Published var lensPosition: Float = 0.5
+    @Published var focusPeakingEnabled = false
+    @Published var focusIndicatorPoint: CGPoint?
+    @Published var isAEAFSecured = false
+
+    // Live Telemetry
+    @Published var liveISO: Int = 100
+    @Published var liveShutterLabel: String = "1/120"
+    @Published var histogramBins: [Float] = Array(repeating: 0, count: 32)
+    @Published var rollAngleDegrees: Double = 0.0
+
+    // MARK: - Core Engines
+    let pipeline = ImagePipeline()
+    let lutLibrary = LUTLibrary()
+    var onFrameRendered: ((CIImage) -> Void)?
+
+    // MARK: - Private AVFoundation & Threading
+    private let session = AVCaptureSession()
+    private let sessionQueue = DispatchQueue(label: "com.luminapro.camera.session", qos: .userInitiated)
+    private let videoQueue = DispatchQueue(label: "com.luminapro.camera.video", qos: .userInteractive)
+    private let photoOutput = AVCapturePhotoOutput()
+    private let videoOutput = AVCaptureVideoDataOutput()
+    private let audioOutput = AVCaptureAudioDataOutput()
+    private let audioQueue = DispatchQueue(label: "com.luminapro.camera.audio", qos: .userInitiated)
+    private lazy var videoRecorder = VideoRecorder(ciContext: pipeline.ciContext)
+    private let motionManager = CMMotionManager()
+    private var hasAudioInput = false
+    private var recordingTimer: Timer?
+    private var lastFrameSize: CGSize = CGSize(width: 1080, height: 1920)
+
+    private var videoInput: AVCaptureDeviceInput?
+    private var currentDevice: AVCaptureDevice?
+    private var base1xZoomFactor: CGFloat = 1.0
+    private var activeParsedLUT: ParsedLUT?
+    private var frameCounter: Int = 0
+    private var pendingRawData: Data?
+    private var captureTimer: Timer?
+
+    // Snapshot of parameters read lock-free on videoQueue
+    private let stateLock = NSLock()
+    private var renderLUT: ParsedLUT?
+    private var renderLUTIntensity: Double = 0.85
+    private var renderToneStyle = ToneStyle()
+    private var renderFilmLook = FilmLook()
+    private var renderFocusPeaking = false
+    private var renderProMode = false
+
+    override init() {
+        super.init()
+        // Default to Classic Chrome on first launch for instant "chụp ăn ngay" magic
+        if let classic = lutLibrary.presets.first(where: { $0.id == "fuji_classic_chrome" }) {
+            self.selectedLUT = classic
+            self.activeParsedLUT = lutLibrary.parsedLUT(for: classic)
+            self.renderLUT = self.activeParsedLUT
+        }
+        syncRenderState()
+    }
+
+    // MARK: - Lifecycle
+
+    func start() {
+        checkPermissionsAndConfigure()
+        startMotionUpdates()
+    }
+
+    func stop() {
+        motionManager.stopDeviceMotionUpdates()
+        sessionQueue.async { [weak self] in
+            if self?.session.isRunning == true {
+                self?.session.stopRunning()
+            }
+        }
+    }
+
+    func syncRenderState() {
+        stateLock.lock()
+        renderLUT = activeParsedLUT
+        renderLUTIntensity = lutIntensity
+        renderToneStyle = toneStyle
+        renderFilmLook = filmLook
+        renderFocusPeaking = focusPeakingEnabled && isManualFocus && isProMode
+        renderProMode = isProMode
+        stateLock.unlock()
+    }
+
+    private func updateActiveLUT() {
+        activeParsedLUT = lutLibrary.parsedLUT(for: selectedLUT)
+        syncRenderState()
+    }
+
+    // MARK: - Permissions & Session Setup
+
+    private func checkPermissionsAndConfigure() {
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            DispatchQueue.main.async { self.isAuthorized = true }
+            configureSession()
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .video) { granted in
+                DispatchQueue.main.async {
+                    self.isAuthorized = granted
+                    self.permissionDenied = !granted
+                }
+                if granted {
+                    self.configureSession()
+                }
+            }
+        default:
+            DispatchQueue.main.async {
+                self.isAuthorized = false
+                self.permissionDenied = true
+            }
+        }
+
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { _ in }
+    }
+
+    private func configureSession() {
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            guard self.videoInput == nil else {
+                if !self.session.isRunning { self.session.startRunning() }
+                return
+            }
+
+            self.session.beginConfiguration()
+            self.session.sessionPreset = .photo
+
+            guard let device = self.discoverBestCamera(front: false),
+                  let input = try? AVCaptureDeviceInput(device: device),
+                  self.session.canAddInput(input) else {
+                self.session.commitConfiguration()
+                return
+            }
+
+            self.session.addInput(input)
+            self.videoInput = input
+            self.currentDevice = device
+            self.configureZoomFactors(for: device)
+
+            // Video Data Output (60fps Metal LUT Preview)
+            self.videoOutput.alwaysDiscardsLateVideoFrames = true
+            self.videoOutput.videoSettings = [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+            ]
+            self.videoOutput.setSampleBufferDelegate(self, queue: self.videoQueue)
+            if self.session.canAddOutput(self.videoOutput) {
+                self.session.addOutput(self.videoOutput)
+            }
+            if let conn = self.videoOutput.connection(with: .video) {
+                if conn.isVideoRotationAngleSupported(90) {
+                    conn.videoRotationAngle = 90
+                }
+            }
+
+            // Audio Input & Output (for LUT Video Recording)
+            if let mic = AVCaptureDevice.default(for: .audio),
+               let micInput = try? AVCaptureDeviceInput(device: mic),
+               self.session.canAddInput(micInput) {
+                self.session.addInput(micInput)
+                self.audioOutput.setSampleBufferDelegate(self, queue: self.audioQueue)
+                if self.session.canAddOutput(self.audioOutput) {
+                    self.session.addOutput(self.audioOutput)
+                    self.hasAudioInput = true
+                }
+            }
+
+            // Photo Output (48MP + Apple ProRAW)
+            if self.session.canAddOutput(self.photoOutput) {
+                self.session.addOutput(self.photoOutput)
+            }
+            if let maxDims = device.activeFormat.supportedMaxPhotoDimensions.max(by: {
+                ($0.width * $0.height) < ($1.width * $1.height)
+            }) {
+                self.photoOutput.maxPhotoDimensions = maxDims
+            }
+            self.photoOutput.maxPhotoQualityPrioritization = .quality
+
+            let supportsProRAW = self.photoOutput.isAppleProRAWSupported
+            if supportsProRAW {
+                self.photoOutput.isAppleProRAWEnabled = true
+            }
+
+            self.session.commitConfiguration()
+            self.session.startRunning()
+
+            DispatchQueue.main.async {
+                self.isProRAWSupported = supportsProRAW
+                self.minISO = device.activeFormat.minISO
+                self.maxISO = min(device.activeFormat.maxISO, 6400)
+                self.isoValue = max(self.minISO, min(100, self.maxISO))
+            }
+
+            // Set default 24mm (1x)
+            self.applyFocalLength(.mm24)
+        }
+    }
+
+    private func discoverBestCamera(front: Bool) -> AVCaptureDevice? {
+        if front {
+            return AVCaptureDevice.default(.builtInTrueDepthCamera, for: .video, position: .front)
+                ?? AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front)
+        }
+        let discovery = AVCaptureDevice.DiscoverySession(
+            deviceTypes: [.builtInTripleCamera, .builtInDualWideCamera, .builtInDualCamera, .builtInWideAngleCamera],
+            mediaType: .video,
+            position: .back
+        )
+        return discovery.devices.first
+    }
+
+    private func configureZoomFactors(for device: AVCaptureDevice) {
+        if device.deviceType == .builtInTripleCamera || device.deviceType == .builtInDualWideCamera {
+            base1xZoomFactor = CGFloat(device.virtualDeviceSwitchOverVideoZoomFactors.first?.doubleValue ?? 2.0)
+        } else {
+            base1xZoomFactor = 1.0
+        }
+    }
+
+    // MARK: - Camera Switch (Front / Back)
+
+    func flipCamera() {
+        let nextFront = !isUsingFrontCamera
+        sessionQueue.async { [weak self] in
+            guard let self, let newDevice = self.discoverBestCamera(front: nextFront),
+                  let newInput = try? AVCaptureDeviceInput(device: newDevice) else { return }
+
+            self.session.beginConfiguration()
+            if let oldInput = self.videoInput {
+                self.session.removeInput(oldInput)
+            }
+            if self.session.canAddInput(newInput) {
+                self.session.addInput(newInput)
+                self.videoInput = newInput
+                self.currentDevice = newDevice
+                self.configureZoomFactors(for: newDevice)
+            }
+            if let conn = self.videoOutput.connection(with: .video) {
+                if conn.isVideoRotationAngleSupported(90) {
+                    conn.videoRotationAngle = 90
+                }
+                if conn.isVideoMirroringSupported {
+                    conn.isVideoMirrored = nextFront
+                }
+            }
+            self.session.commitConfiguration()
+
+            DispatchQueue.main.async {
+                self.isUsingFrontCamera = nextFront
+                self.focalLength = .mm24
+                self.minISO = newDevice.activeFormat.minISO
+                self.maxISO = min(newDevice.activeFormat.maxISO, 6400)
+            }
+            if !nextFront {
+                self.applyFocalLength(.mm24)
+            }
+        }
+    }
+
+    // MARK: - Focal Length & Zoom
+
+    func setFocalLength(_ option: FocalLengthOption) {
+        focalLength = option
+        sessionQueue.async { [weak self] in
+            self?.applyFocalLength(option)
+        }
+    }
+
+    private func applyFocalLength(_ option: FocalLengthOption) {
+        guard let device = currentDevice, !isUsingFrontCamera else { return }
+        let targetZoom = max(
+            device.minAvailableVideoZoomFactor,
+            min(device.maxAvailableVideoZoomFactor, base1xZoomFactor * CGFloat(option.relativeZoomFrom1x))
+        )
+        do {
+            try device.lockForConfiguration()
+            device.ramp(toVideoZoomFactor: targetZoom, withRate: 12.0)
+            device.unlockForConfiguration()
+        } catch {}
+    }
+
+    func pinchZoom(scale: CGFloat, baseZoom: CGFloat) {
+        sessionQueue.async { [weak self] in
+            guard let device = self?.currentDevice else { return }
+            let target = max(device.minAvailableVideoZoomFactor, min(min(device.maxAvailableVideoZoomFactor, 15.0), baseZoom * scale))
+            do {
+                try device.lockForConfiguration()
+                device.videoZoomFactor = target
+                device.unlockForConfiguration()
+            } catch {}
+        }
+    }
+
+    var currentZoomFactor: CGFloat {
+        currentDevice?.videoZoomFactor ?? 1.0
+    }
+
+    // MARK: - Tap to Focus & Exposure
+
+    func focusAt(normalizedPoint: CGPoint, lockAEAF: Bool = false) {
+        DispatchQueue.main.async {
+            self.focusIndicatorPoint = normalizedPoint
+            self.isAEAFSecured = lockAEAF
+            self.isManualFocus = false
+            self.syncRenderState()
+        }
+
+        sessionQueue.async { [weak self] in
+            guard let device = self?.currentDevice else { return }
+            do {
+                try device.lockForConfiguration()
+                if device.isFocusPointOfInterestSupported {
+                    device.focusPointOfInterest = normalizedPoint
+                    device.focusMode = lockAEAF ? .autoFocus : .continuousAutoFocus
+                }
+                if device.isExposurePointOfInterestSupported && !(self?.isManualExposure ?? false) {
+                    device.exposurePointOfInterest = normalizedPoint
+                    device.exposureMode = lockAEAF ? .autoExpose : .continuousAutoExposure
+                }
+                device.unlockForConfiguration()
+            } catch {}
+        }
+
+        if !lockAEAF {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in
+                if self?.isAEAFSecured == false {
+                    self?.focusIndicatorPoint = nil
+                }
+            }
+        }
+    }
+
+    // MARK: - Pro Manual Controls
+
+    func setEVBias(_ value: Double) {
+        evBias = max(-2.0, min(2.0, value))
+        isManualExposure = false
+        sessionQueue.async { [weak self] in
+            guard let self, let device = self.currentDevice else { return }
+            do {
+                try device.lockForConfiguration()
+                if device.isExposureModeSupported(.continuousAutoExposure) {
+                    device.exposureMode = .continuousAutoExposure
+                }
+                let clamped = max(device.minExposureTargetBias, min(device.maxExposureTargetBias, Float(self.evBias)))
+                device.setExposureTargetBias(clamped)
+                device.unlockForConfiguration()
+            } catch {}
+        }
+    }
+
+    func setManualISO(_ iso: Float) {
+        let clamped = max(minISO, min(maxISO, iso))
+        isoValue = clamped
+        isManualExposure = true
+        applyCustomExposure()
+    }
+
+    func setManualShutter(_ seconds: Double) {
+        shutterSpeedSeconds = max(1.0 / 4000.0, min(0.5, seconds))
+        isManualExposure = true
+        applyCustomExposure()
+    }
+
+    func resetAutoExposure() {
+        isManualExposure = false
+        evBias = 0.0
+        sessionQueue.async { [weak self] in
+            guard let device = self?.currentDevice else { return }
+            do {
+                try device.lockForConfiguration()
+                if device.isExposureModeSupported(.continuousAutoExposure) {
+                    device.exposureMode = .continuousAutoExposure
+                }
+                device.setExposureTargetBias(0)
+                device.unlockForConfiguration()
+            } catch {}
+        }
+    }
+
+    private func applyCustomExposure() {
+        let iso = isoValue
+        let durationSec = shutterSpeedSeconds
+        sessionQueue.async { [weak self] in
+            guard let device = self?.currentDevice else { return }
+            let minDur = CMTimeGetSeconds(device.activeFormat.minExposureDuration)
+            let maxDur = min(CMTimeGetSeconds(device.activeFormat.maxExposureDuration), 0.5)
+            let clampedDur = max(minDur, min(maxDur, durationSec))
+            let cmDuration = CMTimeMakeWithSeconds(clampedDur, preferredTimescale: 1_000_000)
+            let clampedISO = max(device.activeFormat.minISO, min(device.activeFormat.maxISO, iso))
+            do {
+                try device.lockForConfiguration()
+                device.setExposureModeCustom(duration: cmDuration, iso: clampedISO)
+                device.unlockForConfiguration()
+            } catch {}
+        }
+    }
+
+    func setManualKelvin(_ kelvin: Float) {
+        wbKelvin = max(2500, min(8500, kelvin))
+        isManualWB = true
+        let k = wbKelvin
+        sessionQueue.async { [weak self] in
+            guard let device = self?.currentDevice else { return }
+            let tempTint = AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(temperature: k, tint: 0)
+            var gains = device.deviceWhiteBalanceGains(for: tempTint)
+            let maxGain = device.maxWhiteBalanceGain
+            gains.redGain = max(1.0, min(maxGain, gains.redGain))
+            gains.greenGain = max(1.0, min(maxGain, gains.greenGain))
+            gains.blueGain = max(1.0, min(maxGain, gains.blueGain))
+            do {
+                try device.lockForConfiguration()
+                device.setWhiteBalanceModeLocked(with: gains)
+                device.unlockForConfiguration()
+            } catch {}
+        }
+    }
+
+    func resetAutoWB() {
+        isManualWB = false
+        sessionQueue.async { [weak self] in
+            guard let device = self?.currentDevice else { return }
+            do {
+                try device.lockForConfiguration()
+                if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+                    device.whiteBalanceMode = .continuousAutoWhiteBalance
+                }
+                device.unlockForConfiguration()
+            } catch {}
+        }
+    }
+
+    func setManualFocus(_ position: Float) {
+        lensPosition = max(0.0, min(1.0, position))
+        isManualFocus = true
+        syncRenderState()
+        let pos = lensPosition
+        sessionQueue.async { [weak self] in
+            guard let device = self?.currentDevice else { return }
+            do {
+                try device.lockForConfiguration()
+                device.setFocusModeLocked(lensPosition: pos)
+                device.unlockForConfiguration()
+            } catch {}
+        }
+    }
+
+    func resetAutoFocus() {
+        isManualFocus = false
+        syncRenderState()
+        sessionQueue.async { [weak self] in
+            guard let device = self?.currentDevice else { return }
+            do {
+                try device.lockForConfiguration()
+                if device.isFocusModeSupported(.continuousAutoFocus) {
+                    device.focusMode = .continuousAutoFocus
+                }
+                device.unlockForConfiguration()
+            } catch {}
+        }
+    }
+
+    // MARK: - Recipes
+
+    func applyRecipe(_ recipe: CameraRecipe) {
+        if let preset = lutLibrary.presets.first(where: { $0.id == recipe.lutID }) {
+            selectedLUT = preset
+        } else {
+            selectedLUT = .none
+        }
+        lutIntensity = recipe.lutIntensity
+        toneStyle = recipe.toneStyle
+        filmLook = recipe.filmLook
+        setEVBias(recipe.evBias)
+        syncRenderState()
+        showToast("Đã áp công thức: \(recipe.name)")
+    }
+
+    func saveCurrentAsRecipe(name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let recipe = CameraRecipe(
+            id: UUID(),
+            name: trimmed,
+            lutID: selectedLUT.id,
+            lutIntensity: lutIntensity,
+            toneStyle: toneStyle,
+            filmLook: filmLook,
+            evBias: evBias
+        )
+        lutLibrary.saveRecipe(recipe)
+        showToast("Đã lưu công thức: \(trimmed)")
+    }
+
+    // MARK: - Video Recording (Real-Time LUT Baked HEVC)
+
+    func toggleVideoRecording() {
+        if isRecordingVideo {
+            stopVideoRecording()
+        } else {
+            startVideoRecording()
+        }
+    }
+
+    private func startVideoRecording() {
+        let w = Int(lastFrameSize.width)
+        let h = Int(lastFrameSize.height)
+        isRecordingVideo = true
+        recordingSeconds = 0
+        UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+
+        videoRecorder.startRecording(width: max(720, w), height: max(720, h), hasAudio: hasAudioInput)
+
+        recordingTimer?.invalidate()
+        recordingTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            self?.recordingSeconds += 1
+        }
+    }
+
+    private func stopVideoRecording() {
+        recordingTimer?.invalidate()
+        recordingTimer = nil
+        isRecordingVideo = false
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+
+        videoRecorder.stopRecording { [weak self] _, message in
+            self?.showToast(message)
+        }
+    }
+
+    var formattedRecordingTime: String {
+        let mins = recordingSeconds / 60
+        let secs = recordingSeconds % 60
+        return String(format: "%02d:%02d", mins, secs)
+    }
+
+    // MARK: - Photo Capture (Instant LUT Bake + Optional 48MP / Apple ProRAW)
+
+    func triggerCapture() {
+        if captureMode == .video {
+            toggleVideoRecording()
+            return
+        }
+        guard !isCapturing else { return }
+        if timerMode == .off {
+            capturePhotoNow()
+        } else {
+            countdownRemaining = timerMode.rawValue
+            captureTimer?.invalidate()
+            captureTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] timer in
+                guard let self else {
+                    timer.invalidate()
+                    return
+                }
+                if self.countdownRemaining > 1 {
+                    self.countdownRemaining -= 1
+                } else {
+                    timer.invalidate()
+                    self.countdownRemaining = 0
+                    self.capturePhotoNow()
+                }
+            }
+        }
+    }
+
+    private func capturePhotoNow() {
+        DispatchQueue.main.async {
+            self.isCapturing = true
+            let generator = UIImpactFeedbackGenerator(style: .medium)
+            generator.impactOccurred()
+        }
+
+        let quality = captureQuality
+        let flash = flashMode
+
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+
+            let settings: AVCapturePhotoSettings
+            if quality == .proRAW,
+               self.photoOutput.isAppleProRAWEnabled,
+               let rawFormat = self.photoOutput.availableRawPhotoPixelFormatTypes.first(where: {
+                   AVCapturePhotoOutput.isAppleProRAWPixelFormat($0)
+               }) {
+                let processedFormat = [AVVideoCodecKey: AVVideoCodecType.hevc]
+                settings = AVCapturePhotoSettings(rawPixelFormatType: rawFormat, processedFormat: processedFormat)
+            } else if self.photoOutput.availablePhotoCodecTypes.contains(.hevc) {
+                settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.hevc])
+            } else {
+                settings = AVCapturePhotoSettings()
+            }
+
+            if self.photoOutput.supportedFlashModes.contains(flash) {
+                settings.flashMode = flash
+            }
+
+            // 48MP when supported & selected
+            if quality == .heif48 || quality == .proRAW {
+                settings.maxPhotoDimensions = self.photoOutput.maxPhotoDimensions
+            } else {
+                settings.maxPhotoDimensions = CMVideoDimensions(width: 4032, height: 3024)
+            }
+            settings.photoQualityPrioritization = .quality
+
+            if let conn = self.photoOutput.connection(with: .video),
+               conn.isVideoRotationAngleSupported(90) {
+                conn.videoRotationAngle = 90
+            }
+
+            self.pendingRawData = nil
+            self.photoOutput.capturePhoto(with: settings, delegate: self)
+        }
+    }
+
+    // MARK: - Horizon Level (CoreMotion)
+
+    private func startMotionUpdates() {
+        guard motionManager.isDeviceMotionAvailable else { return }
+        motionManager.deviceMotionUpdateInterval = 1.0 / 25.0
+        motionManager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
+            guard let gravity = motion?.gravity else { return }
+            let angle = atan2(gravity.x, -gravity.y) * 180.0 / .pi
+            self?.rollAngleDegrees = angle
+        }
+    }
+
+    func showToast(_ message: String) {
+        DispatchQueue.main.async {
+            self.statusToast = message
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+                if self?.statusToast == message {
+                    self?.statusToast = nil
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Live Video & Audio Frame Processing (60fps Metal + LUT Video Writer)
+
+extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate {
+    func captureOutput(
+        _ output: AVCaptureOutput,
+        didOutput sampleBuffer: CMSampleBuffer,
+        from connection: AVCaptureConnection
+    ) {
+        if output === audioOutput {
+            if isRecordingVideo {
+                videoRecorder.appendAudioSample(sampleBuffer)
+            }
+            return
+        }
+
+        guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        let inputImage = CIImage(cvPixelBuffer: pixelBuffer)
+        lastFrameSize = inputImage.extent.size
+
+        stateLock.lock()
+        let lut = renderLUT
+        let intensity = renderLUTIntensity
+        let tone = renderToneStyle
+        let film = renderFilmLook
+        let peaking = renderFocusPeaking
+        let pro = renderProMode
+        stateLock.unlock()
+
+        let processed = pipeline.process(
+            image: inputImage,
+            lut: lut,
+            lutIntensity: intensity,
+            toneStyle: tone,
+            filmLook: film,
+            showFocusPeaking: peaking
+        )
+
+        onFrameRendered?(processed)
+
+        if isRecordingVideo {
+            let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+            // Record clean LUT-graded frame without Focus Peaking overlay
+            let cleanForVideo = peaking
+                ? pipeline.process(
+                    image: inputImage,
+                    lut: lut,
+                    lutIntensity: intensity,
+                    toneStyle: tone,
+                    filmLook: film,
+                    showFocusPeaking: false
+                )
+                : processed
+            videoRecorder.appendVideoFrame(image: cleanForVideo, timestamp: pts)
+        }
+
+        // Throttled live telemetry + histogram (every 10 frames ~ 6Hz)
+        frameCounter += 1
+        if frameCounter % 10 == 0 {
+            let bins = pro ? pipeline.computeHistogram(from: processed) : []
+            let iso = Int(currentDevice?.iso ?? 100)
+            let dur = CMTimeGetSeconds(currentDevice?.exposureDuration ?? CMTime(value: 1, timescale: 120))
+            let shutterText = dur > 0 ? (dur >= 0.5 ? String(format: "%.1fs", dur) : "1/\(max(1, Int(round(1.0 / dur))))") : "Auto"
+
+            DispatchQueue.main.async { [weak self] in
+                self?.liveISO = iso
+                self?.liveShutterLabel = shutterText
+                if pro && !bins.isEmpty {
+                    self?.histogramBins = bins
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Photo Capture Delegate (Instant Bake & Save to Photos)
+
+extension CameraManager: AVCapturePhotoCaptureDelegate {
+    func photoOutput(
+        _ output: AVCapturePhotoOutput,
+        didFinishProcessingPhoto photo: AVCapturePhoto,
+        error: Error?
+    ) {
+        if let error {
+            DispatchQueue.main.async {
+                self.isCapturing = false
+                self.showToast("Lỗi chụp ảnh: \(error.localizedDescription)")
+            }
+            return
+        }
+
+        if photo.isRawPhoto {
+            pendingRawData = photo.fileDataRepresentation()
+            return
+        }
+
+        guard let fileData = photo.fileDataRepresentation(),
+              let ciRaw = CIImage(data: fileData, options: [.applyOrientationProperty: true]) else {
+            DispatchQueue.main.async { self.isCapturing = false }
+            return
+        }
+
+        stateLock.lock()
+        let lut = renderLUT
+        let intensity = renderLUTIntensity
+        let tone = renderToneStyle
+        let film = renderFilmLook
+        stateLock.unlock()
+
+        let aspect = aspectRatio
+        let activeFrame = frameStyle
+        let rawBackup = pendingRawData
+        let focalText = focalLength.label
+        let apertureText: String = {
+            switch focalLength {
+            case .mm13: return "f/2.2"
+            case .mm77: return "f/2.8"
+            default: return "f/1.78"
+            }
+        }()
+        let shutterText = liveShutterLabel
+        let isoNum = liveISO
+        let lutTitle = selectedLUT.name
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self else { return }
+            let baked = self.pipeline.process(
+                image: ciRaw,
+                lut: lut,
+                lutIntensity: intensity,
+                toneStyle: tone,
+                filmLook: film,
+                showFocusPeaking: false,
+                cropAspect: aspect
+            )
+
+            guard var encodedData = self.pipeline.encodeHEIFOrJPEG(from: baked) else {
+                DispatchQueue.main.async { self.isCapturing = false }
+                return
+            }
+
+            var thumbImage = UIImage(data: encodedData)
+
+            // Apply Leica / Polaroid EXIF border frame if enabled
+            if activeFrame != .none, let baseUIImage = thumbImage {
+                let formatter = DateFormatter()
+                formatter.dateFormat = "yyyy.MM.dd"
+                let exif = PhotoExifMetadata(
+                    focalLength: focalText,
+                    aperture: apertureText,
+                    shutter: shutterText,
+                    iso: isoNum,
+                    lutName: lutTitle,
+                    dateString: formatter.string(from: Date())
+                )
+                let framed = FrameRenderer.apply(frame: activeFrame, to: baseUIImage, exif: exif)
+                if let jpegFramed = framed.jpegData(compressionQuality: 0.94) {
+                    encodedData = jpegFramed
+                    thumbImage = framed
+                }
+            }
+
+            PHPhotoLibrary.shared().performChanges {
+                let req = PHAssetCreationRequest.forAsset()
+                req.addResource(with: .photo, data: encodedData, options: nil)
+                if let rawBackup {
+                    let rawOpts = PHAssetResourceCreationOptions()
+                    rawOpts.shouldMoveFile = false
+                    let rawReq = PHAssetCreationRequest.forAsset()
+                    rawReq.addResource(with: .photo, data: rawBackup, options: rawOpts)
+                }
+            } completionHandler: { success, _ in
+                DispatchQueue.main.async {
+                    self.isCapturing = false
+                    if let thumbImage {
+                        self.lastCapturedThumbnail = thumbImage
+                    }
+                    if success {
+                        self.showToast(rawBackup != nil ? "Đã lưu ảnh LUT + ProRAW" : "Đã lưu ảnh \(self.selectedLUT.name)")
+                    } else {
+                        self.showToast("Cần cấp quyền Thư viện Ảnh để lưu")
+                    }
+                }
+            }
+        }
+    }
+}
