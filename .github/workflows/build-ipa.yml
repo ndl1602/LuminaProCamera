@@ -13,7 +13,7 @@ permissions:
 jobs:
   build-ipa:
     name: Build IPA & Publish SideStore Release
-    runs-on: macos-15
+    runs-on: macos-latest
 
     steps:
       - name: Checkout repository
