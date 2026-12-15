@@ -12,44 +12,53 @@ struct ContentView: View {
     @State private var pinchStartZoom: CGFloat = 1.0
 
     var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
+        GeometryReader { rootGeo in
+            let screenW = rootGeo.size.width
 
-            if camera.permissionDenied {
-                permissionPlaceholder
-            } else {
-                VStack(spacing: 0) {
-                    topControlBar
-                        .padding(.horizontal, 14)
-                        .padding(.top, 6)
-                        .padding(.bottom, 8)
+            ZStack {
+                Color.black.ignoresSafeArea()
 
-                    viewfinderArea
+                if camera.permissionDenied {
+                    permissionPlaceholder
+                } else {
+                    VStack(spacing: 0) {
+                        topControlBar
+                            .frame(width: screenW)
+                            .padding(.top, 4)
+                            .padding(.bottom, 6)
 
-                    bottomDeck
-                        .padding(.top, 8)
-                        .padding(.bottom, 10)
+                        viewfinderArea(screenW: screenW)
+
+                        bottomDeck(screenW: screenW)
+                            .frame(width: screenW)
+                            .padding(.top, 6)
+                            .padding(.bottom, 6)
+                    }
+                    .frame(width: screenW, height: rootGeo.size.height)
+                    .clipped()
+                }
+
+                // Floating Toast Banner
+                if let toast = camera.statusToast {
+                    VStack {
+                        Text(toast)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .background(.ultraThinMaterial)
+                            .background(Color.black.opacity(0.65))
+                            .clipShape(Capsule())
+                            .overlay(Capsule().stroke(Color.white.opacity(0.22), lineWidth: 0.8))
+                            .padding(.top, 52)
+                        Spacer()
+                    }
+                    .allowsHitTesting(false)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .animation(.easeInOut(duration: 0.2), value: camera.statusToast)
                 }
             }
-
-            // Toast notification banner
-            if let toast = camera.statusToast {
-                VStack {
-                    Text(toast)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(.ultraThinMaterial)
-                        .background(Color.black.opacity(0.6))
-                        .clipShape(Capsule())
-                        .overlay(Capsule().stroke(Color.white.opacity(0.2), lineWidth: 1))
-                        .padding(.top, 56)
-                    Spacer()
-                }
-                .transition(.move(edge: .top).combined(with: .opacity))
-                .animation(.easeInOut(duration: 0.2), value: camera.statusToast)
-            }
+            .buttonStyle(.plain)
         }
         .onAppear { camera.start() }
         .onDisappear { camera.stop() }
@@ -73,24 +82,25 @@ struct ContentView: View {
                             .foregroundStyle(.white.opacity(0.85))
                             .padding(20)
                     }
+                    .buttonStyle(.plain)
                 }
             }
         }
     }
 
-    // MARK: - Top Control Bar
+    // MARK: - Top Control Bar (Fits cleanly within 393pt width, below Dynamic Island)
 
     private var topControlBar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 6) {
             // Flash
             Button {
                 cycleFlash()
             } label: {
                 Image(systemName: flashIcon)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(camera.flashMode == .off ? .white.opacity(0.75) : .yellow)
-                    .frame(width: 32, height: 32)
-                    .background(Color.white.opacity(0.1))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(camera.flashMode == .off ? .white.opacity(0.72) : .yellow)
+                    .frame(width: 30, height: 30)
+                    .background(Color.white.opacity(0.10))
                     .clipShape(Circle())
             }
 
@@ -100,13 +110,13 @@ struct ContentView: View {
             } label: {
                 Text(camera.captureQuality.rawValue)
                     .font(.system(size: 10, weight: .heavy, design: .monospaced))
-                    .foregroundStyle(camera.captureQuality == .heif12 ? .white : .yellow)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 6)
-                    .background(Color.white.opacity(0.1))
+                    .foregroundStyle(camera.captureQuality == .heif12 ? .white.opacity(0.85) : .yellow)
+                    .padding(.horizontal, 8)
+                    .frame(height: 28)
+                    .background(Color.white.opacity(0.10))
                     .clipShape(Capsule())
                     .overlay(
-                        Capsule().stroke(camera.captureQuality == .heif12 ? Color.clear : Color.yellow.opacity(0.5), lineWidth: 1)
+                        Capsule().stroke(camera.captureQuality == .heif12 ? Color.clear : Color.yellow.opacity(0.45), lineWidth: 1)
                     )
             }
 
@@ -116,30 +126,30 @@ struct ContentView: View {
             } label: {
                 Text(camera.aspectRatio.rawValue)
                     .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.9))
+                    .foregroundStyle(.white.opacity(0.88))
                     .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
-                    .background(Color.white.opacity(0.1))
+                    .frame(height: 28)
+                    .background(Color.white.opacity(0.10))
                     .clipShape(Capsule())
             }
 
-            // Leica / Polaroid EXIF Frame Toggle
+            // Leica / Polaroid EXIF Frame
             if camera.captureMode == .photo {
                 Button {
                     cycleFrameStyle()
                 } label: {
                     HStack(spacing: 3) {
                         Image(systemName: "photo.artframe")
-                            .font(.system(size: 11))
+                            .font(.system(size: 11, weight: .semibold))
                         if camera.frameStyle != .none {
-                            Text(camera.frameStyle.rawValue)
+                            Text(shortFrameLabel)
                                 .font(.system(size: 9, weight: .bold))
                         }
                     }
                     .foregroundStyle(camera.frameStyle == .none ? .white.opacity(0.75) : .black)
                     .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
-                    .background(camera.frameStyle == .none ? Color.white.opacity(0.1) : Color.yellow)
+                    .frame(height: 28)
+                    .background(camera.frameStyle == .none ? Color.white.opacity(0.10) : Color.yellow)
                     .clipShape(Capsule())
                 }
             }
@@ -148,36 +158,48 @@ struct ContentView: View {
             Button {
                 cycleTimer()
             } label: {
-                HStack(spacing: 3) {
+                HStack(spacing: 2) {
                     Image(systemName: "timer")
-                        .font(.system(size: 11))
+                        .font(.system(size: 11, weight: .semibold))
                     if camera.timerMode != .off {
                         Text(camera.timerMode.label)
-                            .font(.system(size: 10, weight: .bold))
+                            .font(.system(size: 9, weight: .bold))
                     }
                 }
                 .foregroundStyle(camera.timerMode == .off ? .white.opacity(0.75) : .yellow)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                .background(Color.white.opacity(0.1))
+                .padding(.horizontal, 7)
+                .frame(height: 28)
+                .background(Color.white.opacity(0.10))
                 .clipShape(Capsule())
             }
 
-            Spacer()
+            Spacer(minLength: 2)
 
-            // Recipes shortcut
+            // Grid Toggle
+            Button {
+                cycleGrid()
+            } label: {
+                Image(systemName: "grid")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(camera.gridStyle == .off ? .white.opacity(0.55) : .yellow)
+                    .frame(width: 28, height: 28)
+                    .background(Color.white.opacity(0.10))
+                    .clipShape(Circle())
+            }
+
+            // Recipes
             Button {
                 showRecipes = true
             } label: {
                 Image(systemName: "bookmark.fill")
-                    .font(.system(size: 13))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.yellow)
-                    .frame(width: 32, height: 32)
-                    .background(Color.white.opacity(0.1))
+                    .frame(width: 28, height: 28)
+                    .background(Color.white.opacity(0.10))
                     .clipShape(Circle())
             }
 
-            // Hybrid Mode Switch: INSTANT <-> PRO
+            // Hybrid Mode Toggle: AUTO <-> PRO
             Button {
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
                     camera.isProMode.toggle()
@@ -186,29 +208,34 @@ struct ContentView: View {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
             } label: {
                 Text(camera.isProMode ? "PRO" : "AUTO")
-                    .font(.system(size: 11, weight: .black, design: .rounded))
+                    .font(.system(size: 10, weight: .black, design: .rounded))
                     .foregroundStyle(camera.isProMode ? .black : .white)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 6)
+                    .padding(.horizontal, 10)
+                    .frame(height: 28)
                     .background(camera.isProMode ? Color.yellow : Color.white.opacity(0.16))
                     .clipShape(Capsule())
             }
         }
+        .padding(.horizontal, 12)
     }
 
-    // MARK: - Live Metal Viewfinder + Overlays
+    // MARK: - Full-Width Edge-to-Edge Metal Viewfinder + Floating Lens Pills
 
-    private var viewfinderArea: some View {
+    private func viewfinderArea(screenW: CGFloat) -> some View {
         GeometryReader { geo in
-            let frameSize = fittedViewfinderSize(in: geo.size, aspect: camera.aspectRatio.portraitAspect)
+            let frameSize = fittedViewfinderSize(
+                maxW: screenW - 8,
+                maxH: geo.size.height,
+                aspect: camera.aspectRatio.portraitAspect
+            )
 
             ZStack {
                 MetalPreviewView(camera: camera)
                     .frame(width: frameSize.width, height: frameSize.height)
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .stroke(Color.white.opacity(0.12), lineWidth: 1)
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(Color.white.opacity(0.10), lineWidth: 0.75)
                     )
                     .contentShape(Rectangle())
                     .onTapGesture { location in
@@ -248,8 +275,8 @@ struct ContentView: View {
                     let rx = (1.0 - pt.y) * frameSize.width
                     let ry = pt.x * frameSize.height
                     RoundedRectangle(cornerRadius: 6)
-                        .stroke(camera.isAEAFSecured ? Color.orange : Color.yellow, lineWidth: 1.6)
-                        .frame(width: 68, height: 68)
+                        .stroke(camera.isAEAFSecured ? Color.orange : Color.yellow, lineWidth: 1.5)
+                        .frame(width: 64, height: 64)
                         .position(
                             x: (geo.size.width - frameSize.width) / 2 + rx,
                             y: (geo.size.height - frameSize.height) / 2 + ry
@@ -265,104 +292,88 @@ struct ContentView: View {
                         .shadow(color: .black.opacity(0.6), radius: 12)
                 }
 
-                // Live Video Recording Pill
+                // Live Video Recording Pill (Top center of viewfinder)
                 if camera.isRecordingVideo {
                     VStack {
                         HStack(spacing: 6) {
                             Circle()
-                                .fill(Color.red)
-                                .frame(width: 8, height: 8)
+                                .fill(Color.white)
+                                .frame(width: 7, height: 7)
                             Text("REC \(camera.formattedRecordingTime)")
-                                .font(.system(size: 12, weight: .bold, design: .monospaced))
+                                .font(.system(size: 11, weight: .bold, design: .monospaced))
                                 .foregroundStyle(.white)
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 5)
-                        .background(Color.red.opacity(0.85))
+                        .background(Color.red.opacity(0.9))
                         .clipShape(Capsule())
-                        .padding(.top, 12)
+                        .padding(.top, 10)
                         Spacer()
                     }
+                    .frame(width: frameSize.width, height: frameSize.height)
                 }
 
                 // Shutter Flash
                 if shutterFlash {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(Color.white.opacity(0.75))
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(Color.white.opacity(0.7))
                         .frame(width: frameSize.width, height: frameSize.height)
                         .allowsHitTesting(false)
                 }
 
-                // Floating Tone & Color Pad Popover
-                if showTonePad {
-                    VStack {
-                        Spacer()
+                // Floating Lens Focal Selector & Tone Pad overlay at bottom of viewfinder
+                VStack(spacing: 8) {
+                    Spacer()
+
+                    if showTonePad {
                         ToneColorPadView(camera: camera)
-                            .padding(.horizontal, 14)
-                            .padding(.bottom, 12)
+                            .padding(.horizontal, 10)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+
+                    // Compact Floating Focal Length Bar (iPhone Pro Style)
+                    if !camera.isUsingFrontCamera {
+                        HStack(spacing: 4) {
+                            ForEach(FocalLengthOption.allCases) { lens in
+                                let active = camera.focalLength == lens
+                                Button {
+                                    camera.setFocalLength(lens)
+                                    UISelectionFeedbackGenerator().selectionChanged()
+                                } label: {
+                                    Text(active ? "\(lens.rawValue)mm" : lens.rawValue)
+                                        .font(.system(size: 11, weight: active ? .black : .semibold, design: .rounded))
+                                        .foregroundStyle(active ? .yellow : .white.opacity(0.88))
+                                        .padding(.horizontal, active ? 9 : 7)
+                                        .frame(height: 26)
+                                        .background(active ? Color.black.opacity(0.75) : Color.clear)
+                                        .clipShape(Capsule())
+                                        .overlay(
+                                            Capsule().stroke(active ? Color.yellow.opacity(0.65) : Color.clear, lineWidth: 1)
+                                        )
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(.ultraThinMaterial)
+                        .background(Color.black.opacity(0.45))
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(Color.white.opacity(0.14), lineWidth: 0.7))
+                        .padding(.bottom, 10)
+                    }
                 }
+                .frame(width: frameSize.width, height: frameSize.height)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .frame(maxWidth: screenW)
     }
 
-    // MARK: - Bottom Control Deck
+    // MARK: - Bottom Control Deck (Strict screenW containment)
 
-    private var bottomDeck: some View {
-        VStack(spacing: 10) {
-            // Focal Length Selector (13 / 24 / 28 / 35 / 48 / 77mm) + Quick Tools
-            HStack(spacing: 6) {
-                if !camera.isUsingFrontCamera {
-                    HStack(spacing: 4) {
-                        ForEach(FocalLengthOption.allCases) { lens in
-                            Button {
-                                camera.setFocalLength(lens)
-                                UISelectionFeedbackGenerator().selectionChanged()
-                            } label: {
-                                Text(lens.rawValue)
-                                    .font(.system(size: 11, weight: camera.focalLength == lens ? .black : .semibold, design: .rounded))
-                                    .foregroundStyle(camera.focalLength == lens ? .black : .white.opacity(0.8))
-                                    .frame(width: 34, height: 26)
-                                    .background(camera.focalLength == lens ? Color.yellow : Color.white.opacity(0.1))
-                                    .clipShape(Capsule())
-                            }
-                        }
-                    }
-                }
-
-                Spacer()
-
-                // Tone & Color Pad Toggle (iPhone 16/17/18 Pro Max style)
-                Button {
-                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
-                        showTonePad.toggle()
-                    }
-                } label: {
-                    Image(systemName: "slider.horizontal.below.square.and.square.filled")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(showTonePad || !camera.toneStyle.isNeutral || !camera.filmLook.isNeutral ? .black : .white)
-                        .frame(width: 34, height: 28)
-                        .background(showTonePad || !camera.toneStyle.isNeutral || !camera.filmLook.isNeutral ? Color.yellow : Color.white.opacity(0.12))
-                        .clipShape(Capsule())
-                }
-
-                // Grid Toggle
-                Button {
-                    cycleGrid()
-                } label: {
-                    Image(systemName: "grid")
-                        .font(.system(size: 13))
-                        .foregroundStyle(camera.gridStyle == .off ? .white.opacity(0.55) : .yellow)
-                        .frame(width: 30, height: 28)
-                        .background(Color.white.opacity(0.1))
-                        .clipShape(Capsule())
-                }
-            }
-            .padding(.horizontal, 14)
-
-            // Pro Manual Dial (Only visible when PRO mode is toggled ON)
+    private func bottomDeck(screenW: CGFloat) -> some View {
+        VStack(spacing: 8) {
+            // Pro Manual Dial (Only when PRO is ON)
             if camera.isProMode {
                 ProDialControlView(camera: camera)
                     .padding(.horizontal, 12)
@@ -372,57 +383,83 @@ struct ContentView: View {
             // Instant LUT Film Strip
             if showLUTStrip {
                 LUTStripView(camera: camera, library: camera.lutLibrary)
+                    .frame(width: screenW)
             }
 
             // PHOTO / VIDEO Mode Switcher
-            HStack(spacing: 20) {
+            HStack(spacing: 22) {
                 ForEach(CaptureMode.allCases) { mode in
+                    let isSelected = camera.captureMode == mode
                     Button {
                         guard !camera.isRecordingVideo else { return }
-                        withAnimation(.easeInOut(duration: 0.18)) {
+                        withAnimation(.easeInOut(duration: 0.16)) {
                             camera.captureMode = mode
                         }
                         UISelectionFeedbackGenerator().selectionChanged()
                     } label: {
-                        Text(mode.rawValue)
-                            .font(.system(size: 11, weight: .heavy, design: .rounded))
-                            .tracking(1.0)
-                            .foregroundStyle(camera.captureMode == mode ? .yellow : .white.opacity(0.5))
+                        VStack(spacing: 3) {
+                            Text(mode.rawValue)
+                                .font(.system(size: 11, weight: .heavy, design: .rounded))
+                                .tracking(1.1)
+                                .foregroundStyle(isSelected ? .yellow : .white.opacity(0.45))
+                            Circle()
+                                .fill(isSelected ? Color.yellow : Color.clear)
+                                .frame(width: 4, height: 4)
+                        }
                     }
                 }
             }
             .padding(.top, 2)
 
-            // Main Shutter Bar
-            HStack {
-                // Last Photo Thumbnail
-                Button {
-                    if camera.lastCapturedThumbnail != nil {
-                        showLastPhotoSheet = true
+            // Symmetrical Shutter Bar
+            HStack(spacing: 0) {
+                // Left: Last Photo Thumbnail + Tone Pad Button
+                HStack(spacing: 12) {
+                    Button {
+                        if camera.lastCapturedThumbnail != nil {
+                            showLastPhotoSheet = true
+                        }
+                    } label: {
+                        if let thumb = camera.lastCapturedThumbnail {
+                            Image(uiImage: thumb)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 44, height: 44)
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .stroke(Color.white.opacity(0.35), lineWidth: 1.2)
+                                )
+                        } else {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(Color.white.opacity(0.12))
+                                .frame(width: 44, height: 44)
+                                .overlay(
+                                    Image(systemName: "photo")
+                                        .font(.system(size: 16))
+                                        .foregroundStyle(.white.opacity(0.5))
+                                )
+                        }
                     }
-                } label: {
-                    if let thumb = camera.lastCapturedThumbnail {
-                        Image(uiImage: thumb)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: 48, height: 48)
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .stroke(Color.white.opacity(0.35), lineWidth: 1.5)
-                            )
-                    } else {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(Color.white.opacity(0.12))
-                            .frame(width: 48, height: 48)
-                            .overlay(Image(systemName: "photo").foregroundStyle(.white.opacity(0.5)))
+
+                    // Tone & Color Pad Button
+                    let toneActive = showTonePad || !camera.toneStyle.isNeutral || !camera.filmLook.isNeutral
+                    Button {
+                        withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                            showTonePad.toggle()
+                        }
+                    } label: {
+                        Image(systemName: "slider.horizontal.below.square.and.square.filled")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(toneActive ? .black : .white.opacity(0.85))
+                            .frame(width: 38, height: 38)
+                            .background(toneActive ? Color.yellow : Color.white.opacity(0.12))
+                            .clipShape(Circle())
                     }
                 }
-                .frame(width: 72, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-                Spacer()
-
-                // Tactile Shutter / Video Record Button
+                // Center: Tactile Leica/iPhone Shutter / Video Record Button
                 Button {
                     if camera.captureMode == .photo {
                         withAnimation(.easeOut(duration: 0.08)) { shutterFlash = true }
@@ -435,39 +472,37 @@ struct ContentView: View {
                     ZStack {
                         Circle()
                             .stroke(Color.white, lineWidth: 3.5)
-                            .frame(width: 74, height: 74)
+                            .frame(width: 72, height: 72)
                         if camera.captureMode == .video {
-                            RoundedRectangle(cornerRadius: camera.isRecordingVideo ? 8 : 31, style: .continuous)
+                            RoundedRectangle(cornerRadius: camera.isRecordingVideo ? 8 : 30, style: .continuous)
                                 .fill(Color.red)
                                 .frame(
-                                    width: camera.isRecordingVideo ? 30 : 62,
-                                    height: camera.isRecordingVideo ? 30 : 62
+                                    width: camera.isRecordingVideo ? 28 : 60,
+                                    height: camera.isRecordingVideo ? 28 : 60
                                 )
                                 .animation(.spring(response: 0.25, dampingFraction: 0.8), value: camera.isRecordingVideo)
                         } else {
                             Circle()
                                 .fill(camera.isCapturing ? Color.yellow : Color.white)
-                                .frame(width: 62, height: 62)
+                                .frame(width: 60, height: 60)
                                 .scaleEffect(camera.isCapturing ? 0.88 : 1.0)
                                 .animation(.easeInOut(duration: 0.12), value: camera.isCapturing)
                         }
                     }
                 }
 
-                Spacer()
-
-                // Right Controls: LUT Drawer Toggle + Flip Camera
-                HStack(spacing: 10) {
+                // Right: LUT Strip Toggle + Flip Camera
+                HStack(spacing: 12) {
                     Button {
                         withAnimation(.easeInOut(duration: 0.2)) {
                             showLUTStrip.toggle()
                         }
                     } label: {
                         Image(systemName: "camera.filters")
-                            .font(.system(size: 16))
-                            .foregroundStyle(showLUTStrip ? .yellow : .white.opacity(0.7))
-                            .frame(width: 36, height: 36)
-                            .background(Color.white.opacity(0.1))
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(showLUTStrip ? .yellow : .white.opacity(0.75))
+                            .frame(width: 38, height: 38)
+                            .background(Color.white.opacity(0.12))
                             .clipShape(Circle())
                     }
 
@@ -475,21 +510,29 @@ struct ContentView: View {
                         camera.flipCamera()
                     } label: {
                         Image(systemName: "arrow.triangle.2.circlepath.camera.fill")
-                            .font(.system(size: 16))
+                            .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(.white)
-                            .frame(width: 42, height: 42)
+                            .frame(width: 44, height: 44)
                             .background(Color.white.opacity(0.12))
                             .clipShape(Circle())
                     }
                 }
-                .frame(width: 90, alignment: .trailing)
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
-            .padding(.horizontal, 18)
-            .padding(.top, 2)
+            .padding(.horizontal, 16)
         }
     }
 
     // MARK: - Helpers
+
+    private var shortFrameLabel: String {
+        switch camera.frameStyle {
+        case .none: return ""
+        case .leicaWhite: return "LW"
+        case .leicaDark: return "LB"
+        case .polaroid: return "POL"
+        }
+    }
 
     private var permissionPlaceholder: some View {
         VStack(spacing: 16) {
@@ -515,14 +558,14 @@ struct ContentView: View {
         }
     }
 
-    private func fittedViewfinderSize(in available: CGSize, aspect: CGFloat) -> CGSize {
-        let maxW = available.width - 12
-        let maxH = available.height
-        let targetH = maxW / aspect
-        if targetH <= maxH {
-            return CGSize(width: maxW, height: targetH)
+    private func fittedViewfinderSize(maxW: CGFloat, maxH: CGFloat, aspect: CGFloat) -> CGSize {
+        let safeW = max(100, maxW)
+        let safeH = max(100, maxH)
+        let targetH = safeW / aspect
+        if targetH <= safeH {
+            return CGSize(width: safeW, height: targetH)
         } else {
-            return CGSize(width: maxH * aspect, height: maxH)
+            return CGSize(width: safeH * aspect, height: safeH)
         }
     }
 
@@ -610,7 +653,7 @@ struct CompositionGridOverlay: View {
                     path.addLine(to: CGPoint(x: w, y: h * r))
                 }
             }
-            .stroke(Color.white.opacity(0.28), lineWidth: 0.75)
+            .stroke(Color.white.opacity(0.26), lineWidth: 0.7)
         }
     }
 }

@@ -53,6 +53,7 @@ struct ToneColorPadView: View {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .stroke(Color.white.opacity(0.14), lineWidth: 1)
         )
+        .buttonStyle(.plain)
     }
 
     private func tabButton(_ title: String, index: Int) -> some View {

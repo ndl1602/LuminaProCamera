@@ -87,6 +87,7 @@ struct ProDialControlView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(Color.white.opacity(0.14), lineWidth: 1)
         )
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder

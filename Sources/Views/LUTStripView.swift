@@ -14,6 +14,7 @@ struct LUTStripView: View {
                 HStack(spacing: 8) {
                     Text(camera.selectedLUT.name.uppercased())
                         .font(.system(size: 10, weight: .bold))
+                        .lineLimit(1)
                         .foregroundStyle(camera.selectedLUT.accentColor)
                     Slider(
                         value: Binding(
@@ -28,7 +29,7 @@ struct LUTStripView: View {
                     .tint(camera.selectedLUT.accentColor)
                     Text("\(Int(camera.lutIntensity * 100))%")
                         .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.8))
+                        .foregroundStyle(.white.opacity(0.85))
                         .frame(width: 34, alignment: .trailing)
                 }
                 .padding(.horizontal, 14)
@@ -40,23 +41,23 @@ struct LUTStripView: View {
                     Button {
                         isImportingCube = true
                     } label: {
-                        VStack(spacing: 3) {
+                        VStack(spacing: 2) {
                             Image(systemName: "plus.circle.fill")
-                                .font(.system(size: 16))
+                                .font(.system(size: 15))
                                 .foregroundStyle(.yellow)
-                            Text("Import\n.cube")
+                            Text(".cube")
                                 .font(.system(size: 9, weight: .semibold))
-                                .multilineTextAlignment(.center)
                                 .foregroundStyle(.white.opacity(0.8))
                         }
-                        .frame(width: 58, height: 50)
+                        .frame(width: 52, height: 46)
                         .background(Color.white.opacity(0.09))
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
                                 .stroke(Color.yellow.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
                         )
                     }
+                    .buttonStyle(.plain)
 
                     ForEach(library.presets) { preset in
                         let isSelected = camera.selectedLUT.id == preset.id
@@ -64,11 +65,11 @@ struct LUTStripView: View {
                             camera.selectedLUT = preset
                             UISelectionFeedbackGenerator().selectionChanged()
                         } label: {
-                            VStack(spacing: 3) {
+                            VStack(spacing: 2) {
                                 HStack(spacing: 4) {
                                     Circle()
                                         .fill(preset.accentColor)
-                                        .frame(width: 7, height: 7)
+                                        .frame(width: 6, height: 6)
                                     Text(preset.category.uppercased())
                                         .font(.system(size: 8, weight: .bold))
                                         .foregroundStyle(isSelected ? .black.opacity(0.75) : .white.opacity(0.55))
@@ -78,19 +79,20 @@ struct LUTStripView: View {
                                     .lineLimit(1)
                                     .foregroundStyle(isSelected ? .black : .white)
                                 Text(preset.subtitle)
-                                    .font(.system(size: 9))
+                                    .font(.system(size: 8.5))
                                     .lineLimit(1)
                                     .foregroundStyle(isSelected ? .black.opacity(0.7) : .white.opacity(0.55))
                             }
                             .padding(.horizontal, 10)
-                            .frame(height: 50)
+                            .frame(height: 46)
                             .background(isSelected ? Color.white : Color.white.opacity(0.09))
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                             .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .stroke(isSelected ? preset.accentColor : Color.white.opacity(0.12), lineWidth: isSelected ? 2 : 1)
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    .stroke(isSelected ? preset.accentColor : Color.white.opacity(0.12), lineWidth: isSelected ? 2 : 0.8)
                             )
                         }
+                        .buttonStyle(.plain)
                     }
                 }
                 .padding(.horizontal, 14)
