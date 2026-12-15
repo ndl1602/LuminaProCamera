@@ -73,7 +73,7 @@ enum FrameRenderer {
                 let subFont = UIFont.monospacedSystemFont(ofSize: shortEdge * 0.020, weight: .regular)
 
                 let titleStr = exif.lutName == "Original" ? "iPhone 15 Pro" : exif.lutName
-                let subStr = "\(exif.focalLength)  •  \(exif.shutter)  •  ISO \(exif.iso)  •  \(exif.dateString)"
+                let subStr = "\(exif.focalLength)  •  \(exif.shutter)  •  ISO \(exif.iso)  •  \(exif.dateString)  •  © NDL"
 
                 let titleAttrs: [NSAttributedString.Key: Any] = [
                     .font: titleFont,
@@ -125,14 +125,15 @@ enum FrameRenderer {
                 let dateAttrs: [NSAttributedString.Key: Any] = [.font: subFont, .foregroundColor: secondaryText]
 
                 let exifSize = (exifLine as NSString).size(withAttributes: exifAttrs)
-                let dateSize = (exif.dateString as NSString).size(withAttributes: dateAttrs)
+                let dateLine = "\(exif.dateString)  •  © Nguyễn Đức Lương"
+                let dateSize = (dateLine as NSString).size(withAttributes: dateAttrs)
 
                 let rightEdge = canvasSize.width - sidePad
                 (exifLine as NSString).draw(
                     at: CGPoint(x: rightEdge - exifSize.width, y: footerCenterY - exifSize.height * 0.95),
                     withAttributes: exifAttrs
                 )
-                (exif.dateString as NSString).draw(
+                (dateLine as NSString).draw(
                     at: CGPoint(x: rightEdge - dateSize.width, y: footerCenterY + dateSize.height * 0.15),
                     withAttributes: dateAttrs
                 )

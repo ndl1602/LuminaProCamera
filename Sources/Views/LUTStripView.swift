@@ -247,6 +247,12 @@ struct RecipesSheetView: View {
                         }
                     }
                 }
+                Section {
+                    Text("© 2026 NDLPro Cam — Bản quyền thuộc về Nguyễn Đức Lương")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                }
             }
             .navigationTitle("Công thức NDLPro Cam")
             .navigationBarTitleDisplayMode(.inline)

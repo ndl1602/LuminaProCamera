@@ -177,6 +177,21 @@ struct OnlineLUTStoreView: View {
                         }
                     }
                 }
+                // Section 3: Copyright & About
+                Section("Thông tin bản quyền") {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("NDLPro Cam — Pro 4K Log & 3D LUT Camera")
+                            .font(.caption.bold())
+                            .foregroundStyle(.white)
+                        Text("© 2026 NDLPro Cam — Bản quyền thuộc về Nguyễn Đức Lương.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Text("Bảo lưu mọi quyền (All Rights Reserved).")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary.opacity(0.8))
+                    }
+                    .padding(.vertical, 2)
+                }
             }
             .navigationTitle("Kho LUT & Cập Nhật")
             .navigationBarTitleDisplayMode(.inline)
