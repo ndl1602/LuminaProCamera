@@ -1,0 +1,77 @@
+{
+  "updatedAt": "2026-12-15T14:52:18.413Z",
+  "luts": [
+    {
+      "id": "online_kyoto_matcha",
+      "name": "Kyoto Matcha",
+      "subtitle": "Xanh trà Nhật Bản",
+      "category": "Asian",
+      "fileName": "KyotoMatcha.cube",
+      "accentHex": "#7FB069",
+      "downloadURL": "https://raw.githubusercontent.com/ndl1602/LuminaProCamera/main/online-luts/KyotoMatcha.cube"
+    },
+    {
+      "id": "online_pastel_summer",
+      "name": "Pastel Summer",
+      "subtitle": "Nắng hè trong trẻo",
+      "category": "Portrait",
+      "fileName": "PastelSummer.cube",
+      "accentHex": "#FFB5A7",
+      "downloadURL": "https://raw.githubusercontent.com/ndl1602/LuminaProCamera/main/online-luts/PastelSummer.cube"
+    },
+    {
+      "id": "online_moody_forest",
+      "name": "Moody Forest",
+      "subtitle": "Rừng sâu trầm ấm",
+      "category": "Cinema",
+      "fileName": "MoodyDarkForest.cube",
+      "accentHex": "#3D5A4C",
+      "downloadURL": "https://raw.githubusercontent.com/ndl1602/LuminaProCamera/main/online-luts/MoodyDarkForest.cube"
+    },
+    {
+      "id": "online_vintage_70s",
+      "name": "Vintage 1970s",
+      "subtitle": "Hoài cổ thập niên 70",
+      "category": "Film",
+      "fileName": "Vintage1970s.cube",
+      "accentHex": "#D4A373",
+      "downloadURL": "https://raw.githubusercontent.com/ndl1602/LuminaProCamera/main/online-luts/Vintage1970s.cube"
+    },
+    {
+      "id": "online_cyberpunk_night",
+      "name": "Cyberpunk Neon",
+      "subtitle": "Đêm tím xanh nổi bật",
+      "category": "Night",
+      "fileName": "CyberpunkNeon.cube",
+      "accentHex": "#C77DFF",
+      "downloadURL": "https://raw.githubusercontent.com/ndl1602/LuminaProCamera/main/online-luts/CyberpunkNeon.cube"
+    },
+    {
+      "id": "online_kodak_trix_400",
+      "name": "Kodak Tri-X 400",
+      "subtitle": "Đen trắng hạt cổ điển",
+      "category": "B&W",
+      "fileName": "KodakTriX400.cube",
+      "accentHex": "#BDBDBD",
+      "downloadURL": "https://raw.githubusercontent.com/ndl1602/LuminaProCamera/main/online-luts/KodakTriX400.cube"
+    },
+    {
+      "id": "online_fuji_pro_400h",
+      "name": "Fuji Pro 400H",
+      "subtitle": "Màu film cưới pastel",
+      "category": "Film",
+      "fileName": "FujiPro400H.cube",
+      "accentHex": "#9AD1D4",
+      "downloadURL": "https://raw.githubusercontent.com/ndl1602/LuminaProCamera/main/online-luts/FujiPro400H.cube"
+    },
+    {
+      "id": "online_sony_vivid_travel",
+      "name": "Sony Vivid",
+      "subtitle": "Du lịch rực rỡ",
+      "category": "Sony",
+      "fileName": "SonyVividTravel.cube",
+      "accentHex": "#48CAE4",
+      "downloadURL": "https://raw.githubusercontent.com/ndl1602/LuminaProCamera/main/online-luts/SonyVividTravel.cube"
+    }
+  ]
+}

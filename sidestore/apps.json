@@ -1,0 +1,42 @@
+{
+  "name": "LuminaPro Camera",
+  "identifier": "com.luminapro.source",
+  "subtitle": "3D LUT & Pro Manual Camera cho iPhone 15 Pro",
+  "description": "Nguồn cập nhật tự động 1 chạm cho ứng dụng LuminaPro Camera trên SideStore.",
+  "iconURL": "https://raw.githubusercontent.com/ndl1602/LuminaProCamera/main/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+  "tintColor": "#FFD60A",
+  "apps": [
+    {
+      "name": "LuminaPro",
+      "bundleIdentifier": "com.luminapro.camera",
+      "developerName": "Nguyen Duc Luong",
+      "subtitle": "3D LUT Real-time & Pro Camera",
+      "localizedDescription": "Chụp ảnh 48MP/ProRAW & quay video áp màu 3D LUT trực tiếp 60fps, khung ảnh EXIF Leica/Polaroid, Tone & Color Pad 2D và chỉnh tay chuẩn máy ảnh.",
+      "iconURL": "https://raw.githubusercontent.com/ndl1602/LuminaProCamera/main/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+      "tintColor": "#FFD60A",
+      "category": "photo-video",
+      "versions": [
+        {
+          "version": "1.2.0",
+          "buildVersion": "3",
+          "date": "2026-12-15T15:00:00Z",
+          "localizedDescription": "Hỗ trợ cập nhật 1 chạm qua SideStore + Kho tải LUT Online ngay trong app (không cần cài lại).",
+          "downloadURL": "https://github.com/ndl1602/LuminaProCamera/releases/download/v1.2.0/LuminaPro.ipa",
+          "size": 5900000,
+          "minOSVersion": "17.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSCameraUsageDescription": "Chụp ảnh và quay video với bộ lọc 3D LUT.",
+          "NSMicrophoneUsageDescription": "Thu âm khi quay video áp màu LUT.",
+          "NSPhotoLibraryAddUsageDescription": "Lưu ảnh và video đã áp màu vào Thư viện.",
+          "NSPhotoLibraryUsageDescription": "Xem lại ảnh vừa chụp.",
+          "NSMotionUsageDescription": "Thước cân bằng chân trời."
+        }
+      }
+    }
+  ],
+  "news": []
+}

@@ -1,18 +1,34 @@
-name: Build LuminaPro iOS IPA
+name: Build & Publish LuminaPro iOS IPA
 
 on:
   push:
     branches: [ main, master ]
+    paths-ignore:
+      - 'sidestore/apps.json'
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-ipa:
-    name: Build Unsigned IPA (XcodeGen + xcodebuild)
+    name: Build IPA & Publish SideStore Release
     runs-on: macos-15
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Read app version from project.yml
+        id: meta
+        run: |
+          VERSION=$(grep 'MARKETING_VERSION:' project.yml | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          BUILD=$(grep 'CURRENT_PROJECT_VERSION:' project.yml | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "build=$BUILD" >> "$GITHUB_OUTPUT"
+          echo "Detected LuminaPro v${VERSION} (Build ${BUILD})"
 
       - name: Select latest Xcode
         run: |
@@ -25,7 +41,7 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate
 
-      - name: Build & Archive (Unsigned for Sideloadly / SideStore)
+      - name: Build & Archive (Unsigned for SideStore / Sideloadly)
         run: |
           xcodebuild \
             -project LuminaPro.xcodeproj \
@@ -41,11 +57,14 @@ jobs:
             archive
 
       - name: Package IPA
+        id: ipa
         run: |
           mkdir -p build/Payload
           cp -r build/LuminaPro.xcarchive/Products/Applications/LuminaPro.app build/Payload/
           cd build
           zip -r LuminaPro.ipa Payload
+          IPA_SIZE=$(stat -f%z LuminaPro.ipa)
+          echo "size=$IPA_SIZE" >> "$GITHUB_OUTPUT"
           ls -lh LuminaPro.ipa
 
       - name: Upload LuminaPro.ipa Artifact
@@ -54,3 +73,60 @@ jobs:
           name: LuminaPro-iOS-IPA
           path: build/LuminaPro.ipa
           retention-days: 30
+
+      - name: Create or Update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v${{ steps.meta.outputs.version }}"
+          COMMIT_MSG=$(git log -1 --pretty=%s)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" build/LuminaPro.ipa --clobber
+          else
+            gh release create "$TAG" build/LuminaPro.ipa \
+              --title "LuminaPro ${TAG}" \
+              --notes "${COMMIT_MSG}"
+          fi
+
+      - name: Update SideStore apps.json Feed
+        run: |
+          python3 - << 'EOF'
+          import datetime, json, os, subprocess
+
+          version = "${{ steps.meta.outputs.version }}"
+          build = "${{ steps.meta.outputs.build }}"
+          size = int("${{ steps.ipa.outputs.size }}")
+          repo = "${{ github.repository }}"
+          notes = subprocess.check_output(["git", "log", "-1", "--pretty=%s"], text=True).strip()
+          now_iso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+          dl_url = f"https://github.com/{repo}/releases/download/v{version}/LuminaPro.ipa"
+
+          feed_path = "sidestore/apps.json"
+          with open(feed_path, "r", encoding="utf-8") as f:
+              data = json.load(f)
+
+          versions = data["apps"][0].get("versions", [])
+          versions = [v for v in versions if v.get("version") != version]
+          versions.insert(0, {
+              "version": version,
+              "buildVersion": build,
+              "date": now_iso,
+              "localizedDescription": notes,
+              "downloadURL": dl_url,
+              "size": size,
+              "minOSVersion": "17.0",
+          })
+          data["apps"][0]["versions"] = versions[:10]
+
+          with open(feed_path, "w", encoding="utf-8") as f:
+              json.dump(data, f, ensure_ascii=False, indent=2)
+              f.write("\n")
+          EOF
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add sidestore/apps.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: update SideStore feed for v${{ steps.meta.outputs.version }} [skip ci]"
+            git push origin HEAD:main
+          fi

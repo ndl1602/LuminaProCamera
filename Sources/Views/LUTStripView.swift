@@ -6,6 +6,7 @@ struct LUTStripView: View {
     @ObservedObject var camera: CameraManager
     @ObservedObject var library: LUTLibrary
     @State private var isImportingCube = false
+    @State private var showOnlineStore = false
 
     var body: some View {
         VStack(spacing: 8) {
@@ -37,6 +38,28 @@ struct LUTStripView: View {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
+                    // Online LUT Store & Update Checker button
+                    Button {
+                        showOnlineStore = true
+                    } label: {
+                        VStack(spacing: 2) {
+                            Image(systemName: "icloud.and.arrow.down.fill")
+                                .font(.system(size: 14))
+                                .foregroundStyle(.cyan)
+                            Text("Kho LUT")
+                                .font(.system(size: 8.5, weight: .bold))
+                                .foregroundStyle(.white.opacity(0.9))
+                        }
+                        .frame(width: 54, height: 46)
+                        .background(Color.cyan.opacity(0.14))
+                        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .stroke(Color.cyan.opacity(0.45), lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+
                     // Import Custom .cube button
                     Button {
                         isImportingCube = true
@@ -116,6 +139,9 @@ struct LUTStripView: View {
             case .failure:
                 break
             }
+        }
+        .sheet(isPresented: $showOnlineStore) {
+            OnlineLUTStoreView(camera: camera, library: library)
         }
     }
 }

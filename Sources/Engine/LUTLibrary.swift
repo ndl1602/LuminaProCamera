@@ -232,6 +232,41 @@ final class LUTLibrary: ObservableObject {
         return newPreset
     }
 
+    func installDownloadedLUT(item: OnlineLUTItem, cubeText: String) -> LUTPreset? {
+        guard CubeLUTParser.shared.parse(cubeText: cubeText) != nil else {
+            return nil
+        }
+
+        let dir = customLUTsDirectory()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        let destURL = dir.appendingPathComponent(item.fileName)
+        do {
+            try cubeText.write(to: destURL, atomically: true, encoding: .utf8)
+        } catch {
+            return nil
+        }
+
+        let preset = LUTPreset(
+            id: item.id,
+            name: item.name,
+            subtitle: item.subtitle,
+            category: item.category,
+            fileName: item.fileName,
+            isBuiltIn: false,
+            accentHex: item.accentHex
+        )
+
+        var custom = presets.filter { !$0.isBuiltIn && $0.id != item.id }
+        custom.append(preset)
+        if let encoded = try? JSONEncoder().encode(custom) {
+            UserDefaults.standard.set(encoded, forKey: customLUTsKey)
+        }
+        presets.removeAll { $0.id == item.id }
+        presets.append(preset)
+        return preset
+    }
+
     func saveRecipe(_ recipe: CameraRecipe) {
         recipes.insert(recipe, at: 0)
         persistRecipes()
