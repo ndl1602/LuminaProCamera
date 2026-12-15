@@ -17,6 +17,7 @@ final class CameraManager: NSObject, ObservableObject {
 
     // Instant & Hybrid Mode
     @Published var isProMode = false
+    @Published var selectedGenre: LUTCategory = .all
     @Published var selectedLUT: LUTPreset = .none {
         didSet { updateActiveLUT() }
     }
@@ -24,8 +25,12 @@ final class CameraManager: NSObject, ObservableObject {
     @Published var toneStyle = ToneStyle()
     @Published var filmLook = FilmLook()
 
-    // Framing & Capture Settings
+    // Framing, 4K Video & Log Settings
     @Published var captureMode: CaptureMode = .photo
+    @Published var videoResolution: VideoResolution = .uhd4K
+    @Published var videoFPS: VideoFrameRate = .fps30
+    @Published var logMode: LogColorMode = .standardLUT
+    @Published var isHardwareAppleLogActive = false
     @Published var frameStyle: FrameStyle = .none
     @Published var isRecordingVideo = false
     @Published var recordingSeconds: Int = 0
@@ -95,9 +100,15 @@ final class CameraManager: NSObject, ObservableObject {
     private var renderFilmLook = FilmLook()
     private var renderFocusPeaking = false
     private var renderProMode = false
+    private var renderLogMode: LogColorMode = .standardLUT
+    private var renderHardwareAppleLog = false
+    private var logToRec709LUT: ParsedLUT?
 
     override init() {
         super.init()
+        if let logPreset = lutLibrary.presets.first(where: { $0.id == "log_to_rec709" }) {
+            self.logToRec709LUT = lutLibrary.parsedLUT(for: logPreset)
+        }
         // Default to Classic Chrome on first launch for instant "chụp ăn ngay" magic
         if let classic = lutLibrary.presets.first(where: { $0.id == "fuji_classic_chrome" }) {
             self.selectedLUT = classic
@@ -131,7 +142,113 @@ final class CameraManager: NSObject, ObservableObject {
         renderFilmLook = filmLook
         renderFocusPeaking = focusPeakingEnabled && isManualFocus && isProMode
         renderProMode = isProMode
+        renderLogMode = logMode
+        renderHardwareAppleLog = isHardwareAppleLogActive
         stateLock.unlock()
+    }
+
+    // MARK: - 4K / FPS / Apple Log Session Reconfiguration
+
+    func setCaptureMode(_ mode: CaptureMode) {
+        guard !isRecordingVideo, captureMode != mode else { return }
+        captureMode = mode
+        reconfigureSessionFormat()
+    }
+
+    func cycleVideoResolution() {
+        guard !isRecordingVideo else { return }
+        videoResolution = (videoResolution == .uhd4K) ? .hd1080 : .uhd4K
+        if captureMode == .video {
+            reconfigureSessionFormat()
+        }
+        showToast("Video: \(videoResolution.rawValue) • \(videoFPS.label)")
+    }
+
+    func cycleVideoFPS() {
+        guard !isRecordingVideo else { return }
+        let all = VideoFrameRate.allCases
+        if let idx = all.firstIndex(of: videoFPS) {
+            videoFPS = all[(idx + 1) % all.count]
+        }
+        if captureMode == .video {
+            reconfigureSessionFormat()
+        }
+        showToast("Tốc độ khung hình: \(videoFPS.label)")
+    }
+
+    func cycleLogMode() {
+        guard !isRecordingVideo else { return }
+        let all = LogColorMode.allCases
+        if let idx = all.firstIndex(of: logMode) {
+            logMode = all[(idx + 1) % all.count]
+        }
+        reconfigureSessionFormat()
+        showToast(logMode.descriptionText)
+    }
+
+    private func reconfigureSessionFormat() {
+        let mode = captureMode
+        let res = videoResolution
+        let fps = videoFPS
+        let wantLog = (logMode != .standardLUT)
+
+        sessionQueue.async { [weak self] in
+            guard let self, let device = self.currentDevice else { return }
+
+            let targetPreset: AVCaptureSession.Preset
+            if mode == .photo {
+                targetPreset = .photo
+            } else if res == .uhd4K, self.session.canSetSessionPreset(.hd4K3840x2160) {
+                targetPreset = .hd4K3840x2160
+            } else {
+                targetPreset = .hd1920x1080
+            }
+
+            self.session.beginConfiguration()
+            if self.session.sessionPreset != targetPreset, self.session.canSetSessionPreset(targetPreset) {
+                self.session.sessionPreset = targetPreset
+            }
+            self.session.commitConfiguration()
+
+            var hwAppleLog = false
+            do {
+                try device.lockForConfiguration()
+
+                // Configure native iPhone 15 Pro Apple Log if supported on current format
+                if wantLog, device.activeFormat.supportedColorSpaces.contains(.appleLog) {
+                    device.activeColorSpace = .appleLog
+                    hwAppleLog = true
+                } else if device.activeFormat.supportedColorSpaces.contains(.P3_D65) {
+                    device.activeColorSpace = .P3_D65
+                } else {
+                    device.activeColorSpace = .sRGB
+                }
+
+                // Configure frame rate safely within activeFormat range
+                if mode == .video,
+                   let range = device.activeFormat.videoSupportedFrameRateRanges.max(by: { $0.maxFrameRate < $1.maxFrameRate }) {
+                    let clampedFPS = min(Double(fps.rawValue), range.maxFrameRate)
+                    let safeFPS = max(range.minFrameRate, clampedFPS)
+                    let dur = CMTime(value: 1, timescale: CMTimeScale(round(safeFPS)))
+                    device.activeVideoMinFrameDuration = dur
+                    device.activeVideoMaxFrameDuration = dur
+                } else {
+                    device.activeVideoMinFrameDuration = .invalid
+                    device.activeVideoMaxFrameDuration = .invalid
+                }
+
+                device.unlockForConfiguration()
+            } catch {}
+
+            DispatchQueue.main.async {
+                self.isHardwareAppleLogActive = hwAppleLog
+                self.syncRenderState()
+            }
+
+            if !self.isUsingFrontCamera {
+                self.applyFocalLength(self.focalLength)
+            }
+        }
     }
 
     private func updateActiveLUT() {
@@ -554,13 +671,23 @@ final class CameraManager: NSObject, ObservableObject {
     }
 
     private func startVideoRecording() {
-        let w = Int(lastFrameSize.width)
-        let h = Int(lastFrameSize.height)
+        let targetSize = videoResolution.targetPortraitSize
+        let is4K = (videoResolution == .uhd4K)
+        let isLog = (logMode != .standardLUT)
+        let fps = videoFPS.rawValue
+
         isRecordingVideo = true
         recordingSeconds = 0
         UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
 
-        videoRecorder.startRecording(width: max(720, w), height: max(720, h), hasAudio: hasAudioInput)
+        videoRecorder.startRecording(
+            width: Int(targetSize.width),
+            height: Int(targetSize.height),
+            fps: fps,
+            is4K: is4K,
+            isLogMode: isLog,
+            hasAudio: hasAudioInput
+        )
 
         recordingTimer?.invalidate()
         recordingTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
@@ -574,7 +701,10 @@ final class CameraManager: NSObject, ObservableObject {
         isRecordingVideo = false
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
 
-        videoRecorder.stopRecording { [weak self] _, message in
+        let logBadge = logMode != .standardLUT ? (isHardwareAppleLogActive ? "Apple Log" : "NDL-Log") : selectedLUT.name
+        let summaryLabel = "\(videoResolution.rawValue) \(videoFPS.label) • \(logBadge)"
+
+        videoRecorder.stopRecording(label: summaryLabel) { [weak self] _, message in
             self?.showToast(message)
         }
     }
@@ -713,39 +843,97 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapture
         let film = renderFilmLook
         let peaking = renderFocusPeaking
         let pro = renderProMode
+        let currentLog = renderLogMode
+        let hwAppleLog = renderHardwareAppleLog
         stateLock.unlock()
 
-        let processed = pipeline.process(
-            image: inputImage,
-            lut: lut,
-            lutIntensity: intensity,
-            toneStyle: tone,
-            filmLook: film,
-            showFocusPeaking: peaking
-        )
+        // Determine preview frame vs recorded frame for STD / LOG / LOG+View (Monitoring LUT)
+        let previewImage: CIImage
+        let recordImage: CIImage
 
-        onFrameRendered?(processed)
-
-        if isRecordingVideo {
-            let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
-            // Record clean LUT-graded frame without Focus Peaking overlay
-            let cleanForVideo = peaking
+        switch currentLog {
+        case .standardLUT:
+            previewImage = pipeline.process(
+                image: inputImage,
+                lut: lut,
+                lutIntensity: intensity,
+                toneStyle: tone,
+                filmLook: film,
+                logEncodeFlat: false,
+                showFocusPeaking: peaking
+            )
+            recordImage = peaking
                 ? pipeline.process(
                     image: inputImage,
                     lut: lut,
                     lutIntensity: intensity,
                     toneStyle: tone,
                     filmLook: film,
+                    logEncodeFlat: false,
                     showFocusPeaking: false
                 )
-                : processed
-            videoRecorder.appendVideoFrame(image: cleanForVideo, timestamp: pts)
+                : previewImage
+
+        case .logFlat:
+            // Pure flat Apple Log (hardware) or NDL-Log (GPU curve) for both preview & recording
+            let flat = hwAppleLog
+                ? inputImage
+                : pipeline.applyNDLLogEncode(inputImage)
+            previewImage = peaking
+                ? pipeline.process(
+                    image: flat,
+                    lut: nil,
+                    lutIntensity: 0,
+                    toneStyle: ToneStyle(),
+                    filmLook: FilmLook(),
+                    logEncodeFlat: false,
+                    showFocusPeaking: true
+                )
+                : flat
+            recordImage = flat
+
+        case .logMonitorLUT:
+            // Cinema Monitoring LUT: viewfinder shows graded color for accurate framing,
+            // while saved video is pure untouched flat LOG!
+            let flatLog = hwAppleLog
+                ? inputImage
+                : pipeline.applyNDLLogEncode(inputImage)
+            recordImage = flatLog
+
+            let baseForPreview = hwAppleLog
+                ? pipeline.process(
+                    image: inputImage,
+                    lut: logToRec709LUT,
+                    lutIntensity: 1.0,
+                    toneStyle: ToneStyle(),
+                    filmLook: FilmLook(),
+                    logEncodeFlat: false,
+                    showFocusPeaking: false
+                )
+                : inputImage
+
+            previewImage = pipeline.process(
+                image: baseForPreview,
+                lut: lut,
+                lutIntensity: intensity,
+                toneStyle: tone,
+                filmLook: film,
+                logEncodeFlat: false,
+                showFocusPeaking: peaking
+            )
+        }
+
+        onFrameRendered?(previewImage)
+
+        if isRecordingVideo {
+            let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+            videoRecorder.appendVideoFrame(image: recordImage, timestamp: pts)
         }
 
         // Throttled live telemetry + histogram (every 10 frames ~ 6Hz)
         frameCounter += 1
         if frameCounter % 10 == 0 {
-            let bins = pro ? pipeline.computeHistogram(from: processed) : []
+            let bins = pro ? pipeline.computeHistogram(from: previewImage) : []
             let iso = Int(currentDevice?.iso ?? 100)
             let dur = CMTimeGetSeconds(currentDevice?.exposureDuration ?? CMTime(value: 1, timescale: 120))
             let shutterText = dur > 0 ? (dur >= 0.5 ? String(format: "%.1fs", dur) : "1/\(max(1, Int(round(1.0 / dur))))") : "Auto"
@@ -793,6 +981,7 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
         let intensity = renderLUTIntensity
         let tone = renderToneStyle
         let film = renderFilmLook
+        let currentLog = renderLogMode
         stateLock.unlock()
 
         let aspect = aspectRatio
@@ -808,7 +997,7 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
         }()
         let shutterText = liveShutterLabel
         let isoNum = liveISO
-        let lutTitle = selectedLUT.name
+        let lutTitle = (currentLog != .standardLUT) ? "NDL-LOG" : selectedLUT.name
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
@@ -818,6 +1007,7 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
                 lutIntensity: intensity,
                 toneStyle: tone,
                 filmLook: film,
+                logEncodeFlat: currentLog != .standardLUT,
                 showFocusPeaking: false,
                 cropAspect: aspect
             )

@@ -102,7 +102,7 @@ enum FrameRenderer {
                 let exifFont = UIFont.monospacedSystemFont(ofSize: shortEdge * 0.022, weight: .semibold)
 
                 let leftTitle = "iPhone 15 Pro"
-                let leftSub = "LUMINA PRO  •  \(exif.lutName.uppercased())"
+                let leftSub = "NDLPRO CAM  •  \(exif.lutName.uppercased())"
 
                 let leftTitleAttrs: [NSAttributedString.Key: Any] = [.font: titleFont, .foregroundColor: primaryText]
                 let leftSubAttrs: [NSAttributedString.Key: Any] = [.font: subFont, .foregroundColor: secondaryText]

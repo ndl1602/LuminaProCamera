@@ -88,89 +88,112 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Top Control Bar (Fits cleanly within 393pt width, below Dynamic Island)
+    // MARK: - Top Control Bar (Photo: 48MP/RAW + Frame | Video: 4K + FPS + LOG)
 
     private var topControlBar: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 5) {
             // Flash
             Button {
                 cycleFlash()
             } label: {
                 Image(systemName: flashIcon)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(camera.flashMode == .off ? .white.opacity(0.72) : .yellow)
-                    .frame(width: 30, height: 30)
+                    .frame(width: 28, height: 28)
                     .background(Color.white.opacity(0.10))
                     .clipShape(Circle())
             }
 
-            // Capture Quality (HEIF / 48MP / RAW+)
-            Button {
-                cycleQuality()
-            } label: {
-                Text(camera.captureQuality.rawValue)
-                    .font(.system(size: 10, weight: .heavy, design: .monospaced))
-                    .foregroundStyle(camera.captureQuality == .heif12 ? .white.opacity(0.85) : .yellow)
-                    .padding(.horizontal, 8)
-                    .frame(height: 28)
-                    .background(Color.white.opacity(0.10))
-                    .clipShape(Capsule())
-                    .overlay(
-                        Capsule().stroke(camera.captureQuality == .heif12 ? Color.clear : Color.yellow.opacity(0.45), lineWidth: 1)
-                    )
-            }
+            if camera.captureMode == .video {
+                // 4K / 1080p Toggle
+                Button {
+                    camera.cycleVideoResolution()
+                } label: {
+                    Text(camera.videoResolution.rawValue)
+                        .font(.system(size: 10, weight: .black, design: .monospaced))
+                        .foregroundStyle(camera.videoResolution == .uhd4K ? .yellow : .white)
+                        .padding(.horizontal, 8)
+                        .frame(height: 27)
+                        .background(Color.white.opacity(0.11))
+                        .clipShape(Capsule())
+                        .overlay(
+                            Capsule().stroke(camera.videoResolution == .uhd4K ? Color.yellow.opacity(0.55) : Color.clear, lineWidth: 1)
+                        )
+                }
 
-            // Aspect Ratio
-            Button {
-                cycleAspectRatio()
-            } label: {
-                Text(camera.aspectRatio.rawValue)
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.88))
-                    .padding(.horizontal, 8)
-                    .frame(height: 28)
-                    .background(Color.white.opacity(0.10))
-                    .clipShape(Capsule())
-            }
+                // 24 / 30 / 60 fps Toggle
+                Button {
+                    camera.cycleVideoFPS()
+                } label: {
+                    Text("\(camera.videoFPS.rawValue)")
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .foregroundStyle(camera.videoFPS == .fps60 ? .yellow : .white.opacity(0.9))
+                        .padding(.horizontal, 8)
+                        .frame(height: 27)
+                        .background(Color.white.opacity(0.11))
+                        .clipShape(Capsule())
+                }
+            } else {
+                // Capture Quality (HEIF / 48MP / RAW+)
+                Button {
+                    cycleQuality()
+                } label: {
+                    Text(camera.captureQuality.rawValue)
+                        .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
+                        .foregroundStyle(camera.captureQuality == .heif12 ? .white.opacity(0.85) : .yellow)
+                        .padding(.horizontal, 7)
+                        .frame(height: 27)
+                        .background(Color.white.opacity(0.10))
+                        .clipShape(Capsule())
+                        .overlay(
+                            Capsule().stroke(camera.captureQuality == .heif12 ? Color.clear : Color.yellow.opacity(0.45), lineWidth: 1)
+                        )
+                }
 
-            // Leica / Polaroid EXIF Frame
-            if camera.captureMode == .photo {
+                // Aspect Ratio
+                Button {
+                    cycleAspectRatio()
+                } label: {
+                    Text(camera.aspectRatio.rawValue)
+                        .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.88))
+                        .padding(.horizontal, 7)
+                        .frame(height: 27)
+                        .background(Color.white.opacity(0.10))
+                        .clipShape(Capsule())
+                }
+
+                // Leica / Polaroid EXIF Frame
                 Button {
                     cycleFrameStyle()
                 } label: {
-                    HStack(spacing: 3) {
+                    HStack(spacing: 2.5) {
                         Image(systemName: "photo.artframe")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.system(size: 10.5, weight: .semibold))
                         if camera.frameStyle != .none {
                             Text(shortFrameLabel)
-                                .font(.system(size: 9, weight: .bold))
+                                .font(.system(size: 8.5, weight: .bold))
                         }
                     }
                     .foregroundStyle(camera.frameStyle == .none ? .white.opacity(0.75) : .black)
-                    .padding(.horizontal, 8)
-                    .frame(height: 28)
+                    .padding(.horizontal, 7)
+                    .frame(height: 27)
                     .background(camera.frameStyle == .none ? Color.white.opacity(0.10) : Color.yellow)
                     .clipShape(Capsule())
                 }
             }
 
-            // Timer
+            // LOG Color Profile Toggle (STD -> LOG -> LOG+V) — works for BOTH Video & Photo!
             Button {
-                cycleTimer()
+                camera.cycleLogMode()
             } label: {
-                HStack(spacing: 2) {
-                    Image(systemName: "timer")
-                        .font(.system(size: 11, weight: .semibold))
-                    if camera.timerMode != .off {
-                        Text(camera.timerMode.label)
-                            .font(.system(size: 9, weight: .bold))
-                    }
-                }
-                .foregroundStyle(camera.timerMode == .off ? .white.opacity(0.75) : .yellow)
-                .padding(.horizontal, 7)
-                .frame(height: 28)
-                .background(Color.white.opacity(0.10))
-                .clipShape(Capsule())
+                Text(camera.logMode.rawValue)
+                    .font(.system(size: 9.5, weight: .black, design: .monospaced))
+                    .foregroundStyle(camera.logMode == .standardLUT ? .white.opacity(0.75) : .black)
+                    .padding(.horizontal, 8)
+                    .frame(height: 27)
+                    .background(camera.logMode == .standardLUT ? Color.white.opacity(0.10) : Color.cyan)
+                    .clipShape(Capsule())
             }
 
             Spacer(minLength: 2)
@@ -180,9 +203,9 @@ struct ContentView: View {
                 cycleGrid()
             } label: {
                 Image(systemName: "grid")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(camera.gridStyle == .off ? .white.opacity(0.55) : .yellow)
-                    .frame(width: 28, height: 28)
+                    .frame(width: 27, height: 27)
                     .background(Color.white.opacity(0.10))
                     .clipShape(Circle())
             }
@@ -192,9 +215,9 @@ struct ContentView: View {
                 showRecipes = true
             } label: {
                 Image(systemName: "bookmark.fill")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(.yellow)
-                    .frame(width: 28, height: 28)
+                    .frame(width: 27, height: 27)
                     .background(Color.white.opacity(0.10))
                     .clipShape(Circle())
             }
@@ -208,15 +231,15 @@ struct ContentView: View {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
             } label: {
                 Text(camera.isProMode ? "PRO" : "AUTO")
-                    .font(.system(size: 10, weight: .black, design: .rounded))
+                    .font(.system(size: 9.5, weight: .black, design: .rounded))
                     .foregroundStyle(camera.isProMode ? .black : .white)
-                    .padding(.horizontal, 10)
-                    .frame(height: 28)
+                    .padding(.horizontal, 9)
+                    .frame(height: 27)
                     .background(camera.isProMode ? Color.yellow : Color.white.opacity(0.16))
                     .clipShape(Capsule())
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 10)
     }
 
     // MARK: - Full-Width Edge-to-Edge Metal Viewfinder + Floating Lens Pills
@@ -292,9 +315,44 @@ struct ContentView: View {
                         .shadow(color: .black.opacity(0.6), radius: 12)
                 }
 
-                // Live Video Recording Pill (Top center of viewfinder)
-                if camera.isRecordingVideo {
-                    VStack {
+                // Live Video Recording Pill & Cinema LOG Badge (Top of viewfinder)
+                VStack {
+                    HStack {
+                        if camera.logMode != .standardLUT {
+                            HStack(spacing: 4) {
+                                Text(camera.isHardwareAppleLogActive ? "APPLE LOG" : "NDL-LOG")
+                                    .font(.system(size: 9.5, weight: .black, design: .monospaced))
+                                    .foregroundStyle(.black)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 3)
+                                    .background(Color.cyan)
+                                    .clipShape(Capsule())
+                                if camera.logMode == .logMonitorLUT {
+                                    Text("VIEW LUT")
+                                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                        .foregroundStyle(.yellow)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 3)
+                                        .background(Color.black.opacity(0.65))
+                                        .clipShape(Capsule())
+                                }
+                            }
+                        }
+                        Spacer()
+                        if camera.captureMode == .video {
+                            Text("\(camera.videoResolution.rawValue) • \(camera.videoFPS.label)")
+                                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                                .foregroundStyle(.white.opacity(0.9))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Color.black.opacity(0.55))
+                                .clipShape(Capsule())
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.top, 10)
+
+                    if camera.isRecordingVideo {
                         HStack(spacing: 6) {
                             Circle()
                                 .fill(Color.white)
@@ -307,11 +365,11 @@ struct ContentView: View {
                         .padding(.vertical, 5)
                         .background(Color.red.opacity(0.9))
                         .clipShape(Capsule())
-                        .padding(.top, 10)
-                        Spacer()
                     }
-                    .frame(width: frameSize.width, height: frameSize.height)
+                    Spacer()
                 }
+                .frame(width: frameSize.width, height: frameSize.height)
+                .allowsHitTesting(false)
 
                 // Shutter Flash
                 if shutterFlash {
@@ -393,7 +451,7 @@ struct ContentView: View {
                     Button {
                         guard !camera.isRecordingVideo else { return }
                         withAnimation(.easeInOut(duration: 0.16)) {
-                            camera.captureMode = mode
+                            camera.setCaptureMode(mode)
                         }
                         UISelectionFeedbackGenerator().selectionChanged()
                     } label: {
@@ -542,7 +600,7 @@ struct ContentView: View {
             Text("Cần quyền truy cập Camera")
                 .font(.title3.bold())
                 .foregroundStyle(.white)
-            Text("Hãy vào Cài đặt -> LuminaPro và bật quyền Camera + Ảnh để chụp ảnh với LUT 3D.")
+            Text("Hãy vào Cài đặt -> NDLPro Cam và bật quyền Camera + Ảnh để chụp ảnh & quay 4K Log với LUT 3D.")
                 .font(.subheadline)
                 .foregroundStyle(.white.opacity(0.7))
                 .multilineTextAlignment(.center)

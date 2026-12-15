@@ -1,4 +1,4 @@
-name: Build & Publish LuminaPro iOS IPA
+name: Build & Publish NDLPro Cam iOS IPA
 
 on:
   push:
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build-ipa:
-    name: Build IPA & Publish SideStore Release
+    name: Build NDLProCam IPA & Publish Release
     runs-on: macos-latest
 
     steps:
@@ -28,7 +28,7 @@ jobs:
           BUILD=$(grep 'CURRENT_PROJECT_VERSION:' project.yml | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "build=$BUILD" >> "$GITHUB_OUTPUT"
-          echo "Detected LuminaPro v${VERSION} (Build ${BUILD})"
+          echo "Detected NDLPro Cam v${VERSION} (Build ${BUILD})"
 
       - name: Select latest Xcode
         run: |
@@ -41,15 +41,15 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate
 
-      - name: Build & Archive (Unsigned for SideStore / Sideloadly)
+      - name: Build & Archive (Unsigned for Sideloadly / SideStore)
         run: |
           xcodebuild \
-            -project LuminaPro.xcodeproj \
-            -scheme LuminaPro \
+            -project NDLProCam.xcodeproj \
+            -scheme NDLProCam \
             -configuration Release \
             -sdk iphoneos \
             -destination "generic/platform=iOS" \
-            -archivePath build/LuminaPro.xcarchive \
+            -archivePath build/NDLProCam.xcarchive \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
@@ -60,18 +60,18 @@ jobs:
         id: ipa
         run: |
           mkdir -p build/Payload
-          cp -r build/LuminaPro.xcarchive/Products/Applications/LuminaPro.app build/Payload/
+          cp -r build/NDLProCam.xcarchive/Products/Applications/NDLProCam.app build/Payload/
           cd build
-          zip -r LuminaPro.ipa Payload
-          IPA_SIZE=$(stat -f%z LuminaPro.ipa)
+          zip -r NDLProCam.ipa Payload
+          IPA_SIZE=$(stat -f%z NDLProCam.ipa)
           echo "size=$IPA_SIZE" >> "$GITHUB_OUTPUT"
-          ls -lh LuminaPro.ipa
+          ls -lh NDLProCam.ipa
 
-      - name: Upload LuminaPro.ipa Artifact
+      - name: Upload NDLProCam.ipa Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: LuminaPro-iOS-IPA
-          path: build/LuminaPro.ipa
+          name: NDLProCam-iOS-IPA
+          path: build/NDLProCam.ipa
           retention-days: 30
 
       - name: Create or Update GitHub Release
@@ -81,17 +81,17 @@ jobs:
           TAG="v${{ steps.meta.outputs.version }}"
           COMMIT_MSG=$(git log -1 --pretty=%s)
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" build/LuminaPro.ipa --clobber
+            gh release upload "$TAG" build/NDLProCam.ipa --clobber
           else
-            gh release create "$TAG" build/LuminaPro.ipa \
-              --title "LuminaPro ${TAG}" \
+            gh release create "$TAG" build/NDLProCam.ipa \
+              --title "NDLPro Cam ${TAG}" \
               --notes "${COMMIT_MSG}"
           fi
 
       - name: Update SideStore apps.json Feed
         run: |
           python3 - << 'EOF'
-          import datetime, json, os, subprocess
+          import datetime, json, subprocess
 
           version = "${{ steps.meta.outputs.version }}"
           build = "${{ steps.meta.outputs.build }}"
@@ -99,12 +99,15 @@ jobs:
           repo = "${{ github.repository }}"
           notes = subprocess.check_output(["git", "log", "-1", "--pretty=%s"], text=True).strip()
           now_iso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-          dl_url = f"https://github.com/{repo}/releases/download/v{version}/LuminaPro.ipa"
+          dl_url = f"https://github.com/{repo}/releases/download/v{version}/NDLProCam.ipa"
 
           feed_path = "sidestore/apps.json"
           with open(feed_path, "r", encoding="utf-8") as f:
               data = json.load(f)
 
+          data["name"] = "NDLPro Cam"
+          data["apps"][0]["name"] = "NDLPro Cam"
+          data["apps"][0]["bundleIdentifier"] = "com.ndl.procam"
           versions = data["apps"][0].get("versions", [])
           versions = [v for v in versions if v.get("version") != version]
           versions.insert(0, {
@@ -127,6 +130,6 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add sidestore/apps.json
           if ! git diff --cached --quiet; then
-            git commit -m "chore: update SideStore feed for v${{ steps.meta.outputs.version }} [skip ci]"
+            git commit -m "chore: update feed for NDLPro Cam v${{ steps.meta.outputs.version }} [skip ci]"
             git push origin HEAD:main
           fi

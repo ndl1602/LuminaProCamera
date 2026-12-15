@@ -1,37 +1,37 @@
 {
-  "name": "LuminaPro Camera",
-  "identifier": "com.luminapro.source",
-  "subtitle": "3D LUT & Pro Manual Camera cho iPhone 15 Pro",
-  "description": "Nguồn cập nhật tự động 1 chạm cho ứng dụng LuminaPro Camera trên SideStore.",
+  "name": "NDLPro Cam",
+  "identifier": "com.ndl.procam.source",
+  "subtitle": "4K Log, 29 Bộ Màu 3D LUT Phân Thể Loại & Pro Camera",
+  "description": "Nguồn cập nhật ứng dụng NDLPro Cam của Nguyễn Đức Lương cho iPhone 15 Pro.",
   "iconURL": "https://raw.githubusercontent.com/ndl1602/LuminaProCamera/main/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
   "tintColor": "#FFD60A",
   "apps": [
     {
-      "name": "LuminaPro",
-      "bundleIdentifier": "com.luminapro.camera",
+      "name": "NDLPro Cam",
+      "bundleIdentifier": "com.ndl.procam",
       "developerName": "Nguyen Duc Luong",
-      "subtitle": "3D LUT Real-time & Pro Camera",
-      "localizedDescription": "Chụp ảnh 48MP/ProRAW & quay video áp màu 3D LUT trực tiếp 60fps, khung ảnh EXIF Leica/Polaroid, Tone & Color Pad 2D và chỉnh tay chuẩn máy ảnh.",
+      "subtitle": "4K Log • 29 LUT Phân Thể Loại • Pro Camera",
+      "localizedDescription": "Chụp ảnh 48MP/ProRAW & quay 4K 24/30/60fps Apple Log / NDL-Log, 29 bộ lọc 3D LUT chia theo thể loại (Chân dung, Trời & Cảnh, Đường phố, Cafe, Đêm, Điện ảnh, Đen trắng), khung Leica/Polaroid EXIF và chỉnh tay chuẩn máy ảnh.",
       "iconURL": "https://raw.githubusercontent.com/ndl1602/LuminaProCamera/main/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
       "tintColor": "#FFD60A",
       "category": "photo-video",
       "versions": [
         {
-          "version": "1.2.0",
-          "buildVersion": "3",
-          "date": "2026-12-15T15:00:00Z",
-          "localizedDescription": "Hỗ trợ cập nhật 1 chạm qua SideStore + Kho tải LUT Online ngay trong app (không cần cài lại).",
-          "downloadURL": "https://github.com/ndl1602/LuminaProCamera/releases/download/v1.2.0/LuminaPro.ipa",
-          "size": 5900000,
+          "version": "2.0.0",
+          "buildVersion": "4",
+          "date": "2026-12-15T16:00:00Z",
+          "localizedDescription": "NDLPro Cam v2.0: Quay 4K 24/30/60fps, chế độ Apple Log / NDL-Log + Monitoring LUT, 29 bộ màu 3D LUT chia 7 thể loại có gợi ý chọn nhanh.",
+          "downloadURL": "https://github.com/ndl1602/LuminaProCamera/releases/download/v2.0.0/NDLProCam.ipa",
+          "size": 7500000,
           "minOSVersion": "17.0"
         }
       ],
       "appPermissions": {
         "entitlements": [],
         "privacy": {
-          "NSCameraUsageDescription": "Chụp ảnh và quay video với bộ lọc 3D LUT.",
-          "NSMicrophoneUsageDescription": "Thu âm khi quay video áp màu LUT.",
-          "NSPhotoLibraryAddUsageDescription": "Lưu ảnh và video đã áp màu vào Thư viện.",
+          "NSCameraUsageDescription": "Chụp ảnh 48MP/ProRAW và quay video 4K Log với bộ lọc 3D LUT.",
+          "NSMicrophoneUsageDescription": "Thu âm khi quay video 4K áp màu LUT hoặc Log.",
+          "NSPhotoLibraryAddUsageDescription": "Lưu ảnh và video vào Thư viện.",
           "NSPhotoLibraryUsageDescription": "Xem lại ảnh vừa chụp.",
           "NSMotionUsageDescription": "Thước cân bằng chân trời."
         }

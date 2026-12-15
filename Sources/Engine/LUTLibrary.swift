@@ -1,151 +1,320 @@
 import Foundation
 import SwiftUI
 
-/// Manages built-in curated film/cinema LUTs, user-imported `.cube` LUTs, and saved Camera Recipes.
+/// Manages 29 built-in categorized 3D LUTs across every photography genre,
+/// plus custom `.cube` imports, online LUT downloads, and saved Recipes.
 final class LUTLibrary: ObservableObject {
     @Published var presets: [LUTPreset] = []
     @Published var recipes: [CameraRecipe] = []
 
-    private let recipesKey = "LuminaPro.SavedRecipes.v1"
-    private let customLUTsKey = "LuminaPro.CustomLUTs.v1"
+    private let recipesKey = "NDLProCam.SavedRecipes.v2"
+    private let customLUTsKey = "NDLProCam.CustomLUTs.v2"
 
     static let builtInPresets: [LUTPreset] = [
         .none,
-        LUTPreset(
-            id: "fuji_classic_chrome",
-            name: "Classic Chrome",
-            subtitle: "Fuji Street",
-            category: "Film",
-            fileName: "FujiClassicChrome.cube",
-            isBuiltIn: true,
-            accentHex: "#5EA3A3"
-        ),
-        LUTPreset(
-            id: "kodak_portra_400",
-            name: "Portra 400",
-            subtitle: "Skin & Warmth",
-            category: "Film",
-            fileName: "KodakPortra400.cube",
-            isBuiltIn: true,
-            accentHex: "#E3A869"
-        ),
-        LUTPreset(
-            id: "ricoh_gr_positive",
-            name: "GR Positive",
-            subtitle: "Crisp Punchy",
-            category: "Street",
-            fileName: "RicohGRPositive.cube",
-            isBuiltIn: true,
-            accentHex: "#D96B52"
-        ),
-        LUTPreset(
-            id: "leica_monochrome",
-            name: "Leica Mono",
-            subtitle: "High Contrast B&W",
-            category: "B&W",
-            fileName: "LeicaMonochrome.cube",
-            isBuiltIn: true,
-            accentHex: "#A8A8A8"
-        ),
-        LUTPreset(
-            id: "cine_teal_orange",
-            name: "Cine 2383",
-            subtitle: "Teal & Orange",
-            category: "Cinema",
-            fileName: "CineTealOrange.cube",
-            isBuiltIn: true,
-            accentHex: "#3AA8C1"
-        ),
-        LUTPreset(
-            id: "golden_hour_pro",
-            name: "Golden Hour",
-            subtitle: "Warm Sunset",
-            category: "Portrait",
-            fileName: "GoldenHourPro.cube",
-            isBuiltIn: true,
-            accentHex: "#F2B84B"
-        ),
-        LUTPreset(
-            id: "tokyo_night_800",
-            name: "CineStill 800T",
-            subtitle: "Neon Night",
-            category: "Night",
-            fileName: "TokyoNight800T.cube",
-            isBuiltIn: true,
-            accentHex: "#7A6CF0"
-        ),
-        // Imported from ZV-E10 LUT Studio
-        LUTPreset(
-            id: "tokyo_airy_blue",
-            name: "Tokyo Airy",
-            subtitle: "Trong trẻo Nhật",
-            category: "Asian",
-            fileName: "TokyoAiryBlue.cube",
-            isBuiltIn: true,
-            accentHex: "#6EC6FF"
-        ),
+
+        // MARK: - Chân dung (Portrait — Da đẹp, mịn, sáng mặt)
         LUTPreset(
             id: "seoul_soft_portrait",
             name: "Seoul Portrait",
-            subtitle: "Mịn da Hàn Quốc",
-            category: "Portrait",
+            subtitle: "Da trắng mịn Hàn",
+            category: "Chân dung",
+            genre: .portrait,
             fileName: "SeoulSoftPortrait.cube",
             isBuiltIn: true,
             accentHex: "#F5B7B1"
         ),
         LUTPreset(
+            id: "kodak_portra_400",
+            name: "Portra 400",
+            subtitle: "Màu da ấm film",
+            category: "Chân dung",
+            genre: .portrait,
+            fileName: "KodakPortra400.cube",
+            isBuiltIn: true,
+            accentHex: "#E3A869"
+        ),
+        LUTPreset(
+            id: "fuji_astia_soft",
+            name: "Fuji Astia",
+            subtitle: "Tôn da dịu nhẹ",
+            category: "Chân dung",
+            genre: .portrait,
+            fileName: "FujiAstia.cube",
+            isBuiltIn: true,
+            accentHex: "#F7A072"
+        ),
+        LUTPreset(
+            id: "pastel_summer",
+            name: "Pastel Summer",
+            subtitle: "Nắng hè trong trẻo",
+            category: "Chân dung",
+            genre: .portrait,
+            fileName: "PastelSummer.cube",
+            isBuiltIn: true,
+            accentHex: "#FFB5A7"
+        ),
+        LUTPreset(
+            id: "golden_hour_pro",
+            name: "Golden Hour",
+            subtitle: "Ngược nắng chiều",
+            category: "Chân dung",
+            genre: .portrait,
+            fileName: "GoldenHourPro.cube",
+            isBuiltIn: true,
+            accentHex: "#F2B84B"
+        ),
+        LUTPreset(
+            id: "fuji_pro_400h",
+            name: "Fuji Pro 400H",
+            subtitle: "Ảnh cưới pastel",
+            category: "Chân dung",
+            genre: .portrait,
+            fileName: "FujiPro400H.cube",
+            isBuiltIn: true,
+            accentHex: "#9AD1D4"
+        ),
+
+        // MARK: - Trời & Cảnh (Sky, Clouds, Sea, Travel & Nature)
+        LUTPreset(
+            id: "tokyo_airy_blue",
+            name: "Tokyo Airy",
+            subtitle: "Trời xanh Nhật",
+            category: "Trời & Cảnh",
+            genre: .sky,
+            fileName: "TokyoAiryBlue.cube",
+            isBuiltIn: true,
+            accentHex: "#6EC6FF"
+        ),
+        LUTPreset(
+            id: "fuji_velvia_50",
+            name: "Fuji Velvia 50",
+            subtitle: "Trời & biển rực rỡ",
+            category: "Trời & Cảnh",
+            genre: .sky,
+            fileName: "FujiVelvia50.cube",
+            isBuiltIn: true,
+            accentHex: "#2EC4B6"
+        ),
+        LUTPreset(
+            id: "sony_vivid_travel",
+            name: "Sony Vivid",
+            subtitle: "Du lịch trong nét",
+            category: "Trời & Cảnh",
+            genre: .sky,
+            fileName: "SonyVividTravel.cube",
+            isBuiltIn: true,
+            accentHex: "#48CAE4"
+        ),
+        LUTPreset(
             id: "dalat_misty_pine",
             name: "Đà Lạt Misty",
             subtitle: "Rừng thông sương",
-            category: "Asian",
+            category: "Trời & Cảnh",
+            genre: .sky,
             fileName: "DalatMistyPine.cube",
             isBuiltIn: true,
             accentHex: "#4E8D7C"
         ),
         LUTPreset(
-            id: "cafe_warm_cozy",
-            name: "Cafe Warm",
-            subtitle: "Ấm áp cổ điển",
-            category: "Lifestyle",
-            fileName: "CafeWarmCozy.cube",
+            id: "kyoto_matcha",
+            name: "Kyoto Matcha",
+            subtitle: "Cây cỏ xanh trà",
+            category: "Trời & Cảnh",
+            genre: .sky,
+            fileName: "KyotoMatcha.cube",
             isBuiltIn: true,
-            accentHex: "#C68B59"
+            accentHex: "#7FB069"
+        ),
+
+        // MARK: - Đường phố (Street & Urban)
+        LUTPreset(
+            id: "fuji_classic_chrome",
+            name: "Classic Chrome",
+            subtitle: "Fuji đường phố",
+            category: "Đường phố",
+            genre: .street,
+            fileName: "FujiClassicChrome.cube",
+            isBuiltIn: true,
+            accentHex: "#5EA3A3"
+        ),
+        LUTPreset(
+            id: "ricoh_gr_positive",
+            name: "GR Positive",
+            subtitle: "Ricoh sắc nét",
+            category: "Đường phố",
+            genre: .street,
+            fileName: "RicohGRPositive.cube",
+            isBuiltIn: true,
+            accentHex: "#D96B52"
         ),
         LUTPreset(
             id: "fuji_classic_neg",
             name: "Classic Neg",
-            subtitle: "Fuji Film",
-            category: "Film",
+            subtitle: "Phố cổ hoài niệm",
+            category: "Đường phố",
+            genre: .street,
             fileName: "FujiClassicNeg.cube",
             isBuiltIn: true,
             accentHex: "#D47E5B"
         ),
         LUTPreset(
-            id: "fuji_eterna_cinema",
-            name: "Fuji Eterna",
-            subtitle: "Điện ảnh dịu",
-            category: "Cinema",
-            fileName: "FujiEternaCinema.cube",
+            id: "sony_street_grit",
+            name: "Sony Street",
+            subtitle: "Bụi bặm cá tính",
+            category: "Đường phố",
+            genre: .street,
+            fileName: "SonyStreetGrit.cube",
             isBuiltIn: true,
-            accentHex: "#5D8AA8"
+            accentHex: "#9E829C"
+        ),
+
+        // MARK: - Cafe & Food (Lifestyle, Coffee, Warm Indoor)
+        LUTPreset(
+            id: "cafe_warm_cozy",
+            name: "Cafe Warm",
+            subtitle: "Đèn vàng ấm áp",
+            category: "Cafe & Food",
+            genre: .cafe,
+            fileName: "CafeWarmCozy.cube",
+            isBuiltIn: true,
+            accentHex: "#C68B59"
         ),
         LUTPreset(
             id: "kodak_gold_200",
             name: "Kodak Gold",
-            subtitle: "Nắng vàng 200",
-            category: "Film",
+            subtitle: "Nắng vàng đồ ăn",
+            category: "Cafe & Food",
+            genre: .cafe,
             fileName: "KodakGold200.cube",
             isBuiltIn: true,
             accentHex: "#F4C430"
         ),
         LUTPreset(
+            id: "vintage_70s",
+            name: "Vintage 1970s",
+            subtitle: "Retro hoài cổ",
+            category: "Cafe & Food",
+            genre: .cafe,
+            fileName: "Vintage1970s.cube",
+            isBuiltIn: true,
+            accentHex: "#D4A373"
+        ),
+        LUTPreset(
             id: "sony_clean_vlog",
             name: "Sony Clean",
-            subtitle: "ZV-E10 Vlog",
-            category: "Sony",
+            subtitle: "Sáng sạch Vlog",
+            category: "Cafe & Food",
+            genre: .cafe,
             fileName: "SonyCleanVlog.cube",
             isBuiltIn: true,
             accentHex: "#4FC3F7"
+        ),
+
+        // MARK: - Chụp đêm (Night & Neon)
+        LUTPreset(
+            id: "tokyo_night_800",
+            name: "CineStill 800T",
+            subtitle: "Đèn đường Neon",
+            category: "Chụp đêm",
+            genre: .night,
+            fileName: "TokyoNight800T.cube",
+            isBuiltIn: true,
+            accentHex: "#7A6CF0"
+        ),
+        LUTPreset(
+            id: "cyberpunk_night",
+            name: "Cyberpunk",
+            subtitle: "Đêm tím xanh",
+            category: "Chụp đêm",
+            genre: .night,
+            fileName: "CyberpunkNeon.cube",
+            isBuiltIn: true,
+            accentHex: "#C77DFF"
+        ),
+        LUTPreset(
+            id: "moody_forest",
+            name: "Moody Dark",
+            subtitle: "Tối sâu trầm ấm",
+            category: "Chụp đêm",
+            genre: .night,
+            fileName: "MoodyDarkForest.cube",
+            isBuiltIn: true,
+            accentHex: "#3D5A4C"
+        ),
+
+        // MARK: - Điện ảnh (Cinema, 4K Video & Log Conversion)
+        LUTPreset(
+            id: "cine_teal_orange",
+            name: "Cine 2383",
+            subtitle: "Teal & Orange",
+            category: "Điện ảnh",
+            genre: .cinema,
+            fileName: "CineTealOrange.cube",
+            isBuiltIn: true,
+            accentHex: "#3AA8C1"
+        ),
+        LUTPreset(
+            id: "fuji_eterna_cinema",
+            name: "Fuji Eterna",
+            subtitle: "Điện ảnh mềm dịu",
+            category: "Điện ảnh",
+            genre: .cinema,
+            fileName: "FujiEternaCinema.cube",
+            isBuiltIn: true,
+            accentHex: "#5D8AA8"
+        ),
+        LUTPreset(
+            id: "sony_scinetone",
+            name: "S-Cinetone",
+            subtitle: "Sony FX Cinema",
+            category: "Điện ảnh",
+            genre: .cinema,
+            fileName: "SonySCinetone.cube",
+            isBuiltIn: true,
+            accentHex: "#E09F3E"
+        ),
+        LUTPreset(
+            id: "log_to_rec709",
+            name: "Log → Rec.709",
+            subtitle: "Chuẩn hóa file Log",
+            category: "Điện ảnh",
+            genre: .cinema,
+            fileName: "LogToRec709.cube",
+            isBuiltIn: true,
+            accentHex: "#38B000"
+        ),
+
+        // MARK: - Đen trắng (B&W Art)
+        LUTPreset(
+            id: "leica_monochrome",
+            name: "Leica Mono",
+            subtitle: "Đen trắng Leica",
+            category: "Đen trắng",
+            genre: .bw,
+            fileName: "LeicaMonochrome.cube",
+            isBuiltIn: true,
+            accentHex: "#D0D0D0"
+        ),
+        LUTPreset(
+            id: "kodak_trix_400",
+            name: "Kodak Tri-X",
+            subtitle: "Film hạt cổ điển",
+            category: "Đen trắng",
+            genre: .bw,
+            fileName: "KodakTriX400.cube",
+            isBuiltIn: true,
+            accentHex: "#9E9E9E"
+        ),
+        LUTPreset(
+            id: "noir_dramatic",
+            name: "Noir Cinema",
+            subtitle: "Tương phản kịch tính",
+            category: "Đen trắng",
+            genre: .bw,
+            fileName: "NoirDramatic.cube",
+            isBuiltIn: true,
+            accentHex: "#6E6E6E"
         )
     ]
 
@@ -153,11 +322,19 @@ final class LUTLibrary: ObservableObject {
         loadAll()
     }
 
+    func presets(for genre: LUTCategory) -> [LUTPreset] {
+        if genre == .all { return presets }
+        let filtered = presets.filter { $0.id == "none" || $0.genre == genre }
+        return filtered
+    }
+
     func loadAll() {
         var combined = Self.builtInPresets
         if let data = UserDefaults.standard.data(forKey: customLUTsKey),
            let custom = try? JSONDecoder().decode([LUTPreset].self, from: data) {
-            combined.append(contentsOf: custom)
+            for item in custom where !combined.contains(where: { $0.id == item.id }) {
+                combined.append(item)
+            }
         }
         self.presets = combined
 
@@ -192,7 +369,6 @@ final class LUTLibrary: ObservableObject {
             if accessed { sourceURL.stopAccessingSecurityScopedResource() }
         }
 
-        // Validate it parses as a valid 3D .cube LUT first
         guard CubeLUTParser.shared.loadLUT(from: sourceURL) != nil else {
             return nil
         }
@@ -217,7 +393,8 @@ final class LUTLibrary: ObservableObject {
             id: "custom_\(UUID().uuidString.prefix(8))",
             name: String(originalName.prefix(16)),
             subtitle: "Custom .cube",
-            category: "Custom",
+            category: "Tự nhập",
+            genre: .all,
             fileName: cleanFileName,
             isBuiltIn: false,
             accentHex: "#FF9F0A"
@@ -252,6 +429,7 @@ final class LUTLibrary: ObservableObject {
             name: item.name,
             subtitle: item.subtitle,
             category: item.category,
+            genre: .all,
             fileName: item.fileName,
             isBuiltIn: false,
             accentHex: item.accentHex

@@ -3,8 +3,9 @@ import CoreImage
 import Photos
 import UIKit
 
-/// Real-time GPU-accelerated HEVC video recorder that bakes 3D LUT + Tone Pad + Film Look
-/// directly into `.mov` video frames with synchronized microphone audio.
+/// Real-time GPU-accelerated 4K / 1080p HEVC video recorder supporting:
+/// - Instant 3D LUT baked video
+/// - Apple Log / NDL-Log flat high-bitrate cinema recording (up to 55 Mbps @ 4K60)
 final class VideoRecorder {
     private var assetWriter: AVAssetWriter?
     private var videoInput: AVAssetWriterInput?
@@ -12,19 +13,26 @@ final class VideoRecorder {
     private var pixelBufferAdaptor: AVAssetWriterInputPixelBufferAdaptor?
     private var outputURL: URL?
 
-    private let writerQueue = DispatchQueue(label: "com.luminapro.video.writer", qos: .userInitiated)
+    private let writerQueue = DispatchQueue(label: "com.ndl.procam.video.writer", qos: .userInitiated)
     private let ciContext: CIContext
     private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
 
     private var sessionStarted = false
     private var isWriting = false
-    private var videoSize: CGSize = CGSize(width: 1080, height: 1920)
+    private var videoSize: CGSize = CGSize(width: 2160, height: 3840)
 
     init(ciContext: CIContext) {
         self.ciContext = ciContext
     }
 
-    func startRecording(width: Int, height: Int, hasAudio: Bool) {
+    func startRecording(
+        width: Int,
+        height: Int,
+        fps: Int,
+        is4K: Bool,
+        isLogMode: Bool,
+        hasAudio: Bool
+    ) {
         writerQueue.async { [weak self] in
             guard let self, !self.isWriting else { return }
 
@@ -32,19 +40,28 @@ final class VideoRecorder {
             let evenH = max(2, height - (height % 2))
             self.videoSize = CGSize(width: evenW, height: evenH)
 
+            let prefix = isLogMode ? "NDLProCam_LOG" : "NDLProCam"
             let url = FileManager.default.temporaryDirectory
-                .appendingPathComponent("LuminaPro_\(Int(Date().timeIntervalSince1970)).mov")
+                .appendingPathComponent("\(prefix)_\(Int(Date().timeIntervalSince1970)).mov")
             try? FileManager.default.removeItem(at: url)
 
             guard let writer = try? AVAssetWriter(outputURL: url, fileType: .mov) else { return }
+
+            // Cinema-grade HEVC bitrates for 4K / 60fps / Log
+            let bitrate: Int
+            if is4K {
+                bitrate = fps >= 60 ? 55_000_000 : (isLogMode ? 45_000_000 : 38_000_000)
+            } else {
+                bitrate = fps >= 60 ? 24_000_000 : 18_000_000
+            }
 
             let videoSettings: [String: Any] = [
                 AVVideoCodecKey: AVVideoCodecType.hevc,
                 AVVideoWidthKey: evenW,
                 AVVideoHeightKey: evenH,
                 AVVideoCompressionPropertiesKey: [
-                    AVVideoAverageBitRateKey: 18_000_000,
-                    AVVideoExpectedSourceFrameRateKey: 30
+                    AVVideoAverageBitRateKey: bitrate,
+                    AVVideoExpectedSourceFrameRateKey: fps
                 ]
             ]
 
@@ -70,9 +87,9 @@ final class VideoRecorder {
             if hasAudio {
                 let audioSettings: [String: Any] = [
                     AVFormatIDKey: kAudioFormatMPEG4AAC,
-                    AVSampleRateKey: 44100,
+                    AVSampleRateKey: 48000,
                     AVNumberOfChannelsKey: 2,
-                    AVEncoderBitRateKey: 128_000
+                    AVEncoderBitRateKey: 192_000
                 ]
                 let input = AVAssetWriterInput(mediaType: .audio, outputSettings: audioSettings)
                 input.expectsMediaDataInRealTime = true
@@ -112,7 +129,6 @@ final class VideoRecorder {
             let status = CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &bufferOut)
             guard status == kCVReturnSuccess, let pixelBuffer = bufferOut else { return }
 
-            // Fit CIImage into target video frame dimensions
             let extent = image.extent
             let scaleX = self.videoSize.width / max(extent.width, 1)
             let scaleY = self.videoSize.height / max(extent.height, 1)
@@ -148,7 +164,7 @@ final class VideoRecorder {
         }
     }
 
-    func stopRecording(completion: @escaping (Bool, String) -> Void) {
+    func stopRecording(label: String, completion: @escaping (Bool, String) -> Void) {
         writerQueue.async { [weak self] in
             guard let self, self.isWriting, let writer = self.assetWriter, let url = self.outputURL else {
                 DispatchQueue.main.async { completion(false, "Không có video đang quay") }
@@ -177,7 +193,7 @@ final class VideoRecorder {
                 } completionHandler: { success, _ in
                     try? FileManager.default.removeItem(at: url)
                     DispatchQueue.main.async {
-                        completion(success, success ? "Đã lưu Video LUT vào Thư viện" : "Cần cấp quyền Thư viện Ảnh")
+                        completion(success, success ? "Đã lưu Video \(label)" : "Cần cấp quyền Thư viện Ảnh")
                     }
                 }
             }

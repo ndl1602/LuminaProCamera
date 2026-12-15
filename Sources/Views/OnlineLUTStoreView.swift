@@ -59,7 +59,7 @@ struct OnlineLUTStoreView: View {
                 Section("Cập nhật ứng dụng (SideStore)") {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
-                            Label("LuminaPro v\(currentVersion) (Build \(currentBuild))", systemImage: "camera.aperture")
+                            Label("NDLPro Cam v\(currentVersion) (Build \(currentBuild))", systemImage: "camera.aperture")
                                 .font(.subheadline.bold())
                                 .foregroundStyle(.white)
                             Spacer()
@@ -206,7 +206,7 @@ struct OnlineLUTStoreView: View {
     private func fetchCatalog() async {
         do {
             var req = URLRequest(url: catalogURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
-            req.setValue("LuminaPro/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+            req.setValue("NDLProCam/\(currentVersion)", forHTTPHeaderField: "User-Agent")
             let (data, _) = try await URLSession.shared.data(for: req)
             let decoded = try JSONDecoder().decode(OnlineLUTCatalog.self, from: data)
             await MainActor.run {

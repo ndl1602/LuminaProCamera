@@ -1,6 +1,47 @@
 import Foundation
 import SwiftUI
 
+// MARK: - LUT Genres (Vietnamese Categorized Photography Guides)
+
+enum LUTCategory: String, CaseIterable, Identifiable, Codable {
+    case all = "Tất cả"
+    case portrait = "Chân dung"
+    case sky = "Trời & Cảnh"
+    case street = "Đường phố"
+    case cafe = "Cafe & Food"
+    case night = "Chụp đêm"
+    case cinema = "Điện ảnh"
+    case bw = "Đen trắng"
+
+    var id: String { rawValue }
+
+    var icon: String {
+        switch self {
+        case .all: return "sparkles"
+        case .portrait: return "person.crop.circle"
+        case .sky: return "cloud.sun.fill"
+        case .street: return "building.2.fill"
+        case .cafe: return "cup.and.saucer.fill"
+        case .night: return "moon.stars.fill"
+        case .cinema: return "film.fill"
+        case .bw: return "circle.lefthalf.filled"
+        }
+    }
+
+    var guideHint: String {
+        switch self {
+        case .all: return "29 bộ màu đầy đủ mọi thể loại + LUT tự nhập"
+        case .portrait: return "Chụp người: tôn da mịn sáng, ngược nắng đẹp"
+        case .sky: return "Chụp trời, mây, biển, du lịch & thiên nhiên"
+        case .street: return "Chụp phố, kiến trúc & khoảnh khắc đời thường"
+        case .cafe: return "Quán cafe đèn vàng, đồ ăn & góc sống ảo ấm áp"
+        case .night: return "Đèn đường, bảng hiệu neon, bar & chụp tối"
+        case .cinema: return "Quay 4K điện ảnh, Apple Log & chuyển Rec.709"
+        case .bw: return "Đen trắng nghệ thuật, tương phản Leica & film hạt"
+        }
+    }
+}
+
 // MARK: - 3D LUT Preset
 
 struct LUTPreset: Identifiable, Hashable, Codable {
@@ -8,6 +49,7 @@ struct LUTPreset: Identifiable, Hashable, Codable {
     let name: String
     let subtitle: String
     let category: String
+    let genre: LUTCategory
     let fileName: String? // nil means "Original / None"
     let isBuiltIn: Bool
     let accentHex: String
@@ -19,8 +61,9 @@ struct LUTPreset: Identifiable, Hashable, Codable {
     static let none = LUTPreset(
         id: "none",
         name: "Original",
-        subtitle: "Trung thực",
-        category: "Standard",
+        subtitle: "Màu gốc chuẩn",
+        category: "Gốc",
+        genre: .all,
         fileName: nil,
         isBuiltIn: true,
         accentHex: "#FFFFFF"
@@ -30,11 +73,8 @@ struct LUTPreset: Identifiable, Hashable, Codable {
 // MARK: - Tone & Color Pad (iPhone 16/17/18 Pro Max Photographic Styles Inspired)
 
 struct ToneStyle: Codable, Equatable {
-    /// -1.0 (Deep Moody) ... 0.0 (Neutral) ... +1.0 (Bright Airy)
     var tone: Double = 0.0
-    /// -1.0 (Muted/Desaturated) ... 0.0 (Neutral) ... +1.0 (Rich Vibrant)
     var color: Double = 0.0
-    /// -1.0 (Cool Cinema) ... 0.0 (Neutral) ... +1.0 (Warm Golden)
     var warmth: Double = 0.0
 
     var isNeutral: Bool {
@@ -51,11 +91,8 @@ struct ToneStyle: Codable, Equatable {
 // MARK: - Optical Film Effects
 
 struct FilmLook: Codable, Equatable {
-    /// 0.0 ... 1.0
     var grain: Double = 0.0
-    /// 0.0 ... 1.0 (Halation / Highlight Bloom)
     var bloom: Double = 0.0
-    /// 0.0 ... 1.0
     var vignette: Double = 0.0
 
     var isNeutral: Bool {
@@ -77,7 +114,25 @@ struct CameraRecipe: Identifiable, Codable, Equatable {
     static let defaults: [CameraRecipe] = [
         CameraRecipe(
             id: UUID(uuidString: "11111111-1111-1111-1111-111111111111")!,
-            name: "Fuji Street",
+            name: "Chân Dung Hàn (Da Mịn)",
+            lutID: "seoul_soft_portrait",
+            lutIntensity: 0.85,
+            toneStyle: ToneStyle(tone: 0.14, color: 0.04, warmth: 0.06),
+            filmLook: FilmLook(grain: 0.06, bloom: 0.18, vignette: 0.08),
+            evBias: 0.3
+        ),
+        CameraRecipe(
+            id: UUID(uuidString: "22222222-2222-2222-2222-222222222222")!,
+            name: "Bầu Trời Nhật Trong Trẻo",
+            lutID: "tokyo_airy_blue",
+            lutIntensity: 0.90,
+            toneStyle: ToneStyle(tone: 0.10, color: 0.12, warmth: -0.08),
+            filmLook: FilmLook(grain: 0.05, bloom: 0.10, vignette: 0.05),
+            evBias: 0.2
+        ),
+        CameraRecipe(
+            id: UUID(uuidString: "33333333-3333-3333-3333-333333333333")!,
+            name: "Fuji Đường Phố",
             lutID: "fuji_classic_chrome",
             lutIntensity: 0.90,
             toneStyle: ToneStyle(tone: -0.10, color: 0.05, warmth: 0.08),
@@ -85,35 +140,17 @@ struct CameraRecipe: Identifiable, Codable, Equatable {
             evBias: -0.3
         ),
         CameraRecipe(
-            id: UUID(uuidString: "22222222-2222-2222-2222-222222222222")!,
-            name: "Portra Golden",
-            lutID: "kodak_portra_400",
-            lutIntensity: 0.85,
-            toneStyle: ToneStyle(tone: 0.12, color: 0.10, warmth: 0.22),
-            filmLook: FilmLook(grain: 0.15, bloom: 0.22, vignette: 0.10),
-            evBias: 0.3
-        ),
-        CameraRecipe(
-            id: UUID(uuidString: "33333333-3333-3333-3333-333333333333")!,
-            name: "Leica B&W",
-            lutID: "leica_monochrome",
-            lutIntensity: 1.0,
-            toneStyle: ToneStyle(tone: -0.18, color: 0.0, warmth: 0.0),
-            filmLook: FilmLook(grain: 0.28, bloom: 0.10, vignette: 0.30),
-            evBias: -0.3
-        ),
-        CameraRecipe(
             id: UUID(uuidString: "44444444-4444-4444-4444-444444444444")!,
-            name: "Night Cinema",
-            lutID: "cine_teal_orange",
+            name: "Cafe Nắng Hoàng Hôn",
+            lutID: "cafe_warm_cozy",
             lutIntensity: 0.85,
-            toneStyle: ToneStyle(tone: -0.12, color: 0.15, warmth: -0.05),
-            filmLook: FilmLook(grain: 0.12, bloom: 0.35, vignette: 0.22),
-            evBias: -0.5
+            toneStyle: ToneStyle(tone: 0.05, color: 0.08, warmth: 0.18),
+            filmLook: FilmLook(grain: 0.14, bloom: 0.24, vignette: 0.14),
+            evBias: 0.0
         ),
         CameraRecipe(
             id: UUID(uuidString: "55555555-5555-5555-5555-555555555555")!,
-            name: "Đà Lạt Sương",
+            name: "Đà Lạt Sương Mù",
             lutID: "dalat_misty_pine",
             lutIntensity: 0.90,
             toneStyle: ToneStyle(tone: -0.06, color: 0.05, warmth: -0.08),
@@ -122,12 +159,21 @@ struct CameraRecipe: Identifiable, Codable, Equatable {
         ),
         CameraRecipe(
             id: UUID(uuidString: "66666666-6666-6666-6666-666666666666")!,
-            name: "Seoul Chân Dung",
-            lutID: "seoul_soft_portrait",
-            lutIntensity: 0.85,
-            toneStyle: ToneStyle(tone: 0.14, color: 0.04, warmth: 0.06),
-            filmLook: FilmLook(grain: 0.08, bloom: 0.18, vignette: 0.08),
-            evBias: 0.3
+            name: "Đêm Neon Điện Ảnh",
+            lutID: "tokyo_night_800",
+            lutIntensity: 0.88,
+            toneStyle: ToneStyle(tone: -0.12, color: 0.14, warmth: -0.05),
+            filmLook: FilmLook(grain: 0.12, bloom: 0.35, vignette: 0.22),
+            evBias: -0.5
+        ),
+        CameraRecipe(
+            id: UUID(uuidString: "77777777-7777-7777-7777-777777777777")!,
+            name: "Leica Đen Trắng",
+            lutID: "leica_monochrome",
+            lutIntensity: 1.0,
+            toneStyle: ToneStyle(tone: -0.18, color: 0.0, warmth: 0.0),
+            filmLook: FilmLook(grain: 0.26, bloom: 0.10, vignette: 0.28),
+            evBias: -0.3
         )
     ]
 }
@@ -143,10 +189,8 @@ enum FocalLengthOption: String, CaseIterable, Identifiable {
     case mm77 = "77"
 
     var id: String { rawValue }
-
     var label: String { "\(rawValue)mm" }
 
-    /// Multiplier relative to the 1x (24mm) wide lens
     var relativeZoomFrom1x: Double {
         switch self {
         case .mm13: return 0.5
@@ -155,6 +199,47 @@ enum FocalLengthOption: String, CaseIterable, Identifiable {
         case .mm35: return 1.458
         case .mm48: return 2.0
         case .mm77: return 3.0
+        }
+    }
+}
+
+// MARK: - Video 4K & Log Controls
+
+enum VideoResolution: String, CaseIterable, Identifiable {
+    case hd1080 = "1080p"
+    case uhd4K = "4K"
+
+    var id: String { rawValue }
+
+    var targetPortraitSize: CGSize {
+        switch self {
+        case .hd1080: return CGSize(width: 1080, height: 1920)
+        case .uhd4K: return CGSize(width: 2160, height: 3840)
+        }
+    }
+}
+
+enum VideoFrameRate: Int, CaseIterable, Identifiable {
+    case fps24 = 24
+    case fps30 = 30
+    case fps60 = 60
+
+    var id: Int { rawValue }
+    var label: String { "\(rawValue)fps" }
+}
+
+enum LogColorMode: String, CaseIterable, Identifiable {
+    case standardLUT = "STD"
+    case logFlat = "LOG"
+    case logMonitorLUT = "LOG+V"
+
+    var id: String { rawValue }
+
+    var descriptionText: String {
+        switch self {
+        case .standardLUT: return "Màu LUT ăn ngay (Standard)"
+        case .logFlat: return "Ghi LOG phẳng gốc (Chuyên kéo màu)"
+        case .logMonitorLUT: return "LOG + Xem trước LUT (Lưu file LOG gốc)"
         }
     }
 }
@@ -169,7 +254,6 @@ enum AspectRatioOption: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    /// Width / Height in portrait orientation
     var portraitAspect: CGFloat {
         switch self {
         case .ratio4x3: return 3.0 / 4.0

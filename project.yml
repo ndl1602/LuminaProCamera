@@ -1,6 +1,6 @@
-name: LuminaPro
+name: NDLProCam
 options:
-  bundleIdPrefix: com.luminapro
+  bundleIdPrefix: com.ndl
   deploymentTarget:
     iOS: "17.0"
   xcodeVersion: "16.0"
@@ -13,11 +13,11 @@ settings:
     TARGETED_DEVICE_FAMILY: "1"
     SUPPORTS_MACCATALYST: NO
     ENABLE_USER_SCRIPT_SANDBOXING: NO
-    MARKETING_VERSION: "1.2.0"
-    CURRENT_PROJECT_VERSION: "3"
+    MARKETING_VERSION: "2.0.0"
+    CURRENT_PROJECT_VERSION: "4"
 
 targets:
-  LuminaPro:
+  NDLProCam:
     type: application
     platform: iOS
     deploymentTarget: "17.0"
@@ -28,8 +28,8 @@ targets:
         buildPhase: resources
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.luminapro.camera
-        PRODUCT_NAME: LuminaPro
+        PRODUCT_BUNDLE_IDENTIFIER: com.ndl.procam
+        PRODUCT_NAME: NDLProCam
         INFOPLIST_FILE: Resources/Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: NO
@@ -40,7 +40,7 @@ targets:
     info:
       path: Resources/Info.plist
       properties:
-        CFBundleDisplayName: LuminaPro
+        CFBundleDisplayName: NDLPro Cam
         CFBundleIdentifier: "$(PRODUCT_BUNDLE_IDENTIFIER)"
         CFBundleName: "$(PRODUCT_NAME)"
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
@@ -58,17 +58,17 @@ targets:
           - UIInterfaceOrientationPortrait
         UIStatusBarHidden: true
         UIViewControllerBasedStatusBarAppearance: false
-        NSCameraUsageDescription: "LuminaPro cần quyền Camera để chụp ảnh và quay video với bộ lọc LUT 3D."
-        NSMicrophoneUsageDescription: "LuminaPro cần quyền Micro để thu âm khi quay video áp màu LUT."
-        NSPhotoLibraryAddUsageDescription: "LuminaPro cần quyền lưu ảnh đã áp màu LUT vào Thư viện Ảnh của bạn."
-        NSPhotoLibraryUsageDescription: "LuminaPro cần quyền truy cập Thư viện Ảnh để xem lại ảnh vừa chụp."
-        NSMotionUsageDescription: "LuminaPro sử dụng cảm biến chuyển động cho thước cân bằng chân trời."
+        NSCameraUsageDescription: "NDLPro Cam cần quyền Camera để chụp ảnh 48MP/ProRAW và quay video 4K Log với bộ lọc LUT 3D."
+        NSMicrophoneUsageDescription: "NDLPro Cam cần quyền Micro để thu âm khi quay video 4K áp màu LUT hoặc Log."
+        NSPhotoLibraryAddUsageDescription: "NDLPro Cam cần quyền lưu ảnh và video vào Thư viện Ảnh của bạn."
+        NSPhotoLibraryUsageDescription: "NDLPro Cam cần quyền truy cập Thư viện Ảnh để xem lại ảnh vừa chụp."
+        NSMotionUsageDescription: "NDLPro Cam sử dụng cảm biến chuyển động cho thước cân bằng chân trời."
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         LSApplicationQueriesSchemes:
           - sidestore
         UTImportedTypeDeclarations:
-          - UTTypeIdentifier: com.luminapro.cube-lut
+          - UTTypeIdentifier: com.ndl.procam.cube-lut
             UTTypeDescription: "3D Cube LUT"
             UTTypeConformsTo:
               - public.plain-text
