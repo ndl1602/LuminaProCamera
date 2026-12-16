@@ -94,27 +94,8 @@ struct ContentView: View {
             LogProfileSheetView(camera: camera)
                 .presentationDetents([.medium, .large])
         }
-        .sheet(isPresented: $showLastPhotoSheet) {
-            if let img = camera.lastCapturedThumbnail {
-                ZStack(alignment: .topTrailing) {
-                    Color.black.ignoresSafeArea()
-                    Image(uiImage: img)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    Button {
-                        showLastPhotoSheet = false
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 36, height: 36)
-                            .liquidGlass()
-                            .padding(20)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
+        .fullScreenCover(isPresented: $showLastPhotoSheet) {
+            InAppGalleryView(camera: camera)
         }
     }
 
@@ -567,12 +548,10 @@ struct ContentView: View {
 
             // Symmetrical Liquid Glass Shutter Bar
             HStack(spacing: 0) {
-                // Left: Last Photo Thumbnail + Tone Pad Glass Button
+                // Left: Photo Gallery Button (opens full-screen swipeable Gallery!) + Tone Pad
                 HStack(spacing: 11) {
                     Button {
-                        if camera.lastCapturedThumbnail != nil {
-                            showLastPhotoSheet = true
-                        }
+                        showLastPhotoSheet = true
                     } label: {
                         if let thumb = camera.lastCapturedThumbnail {
                             Image(uiImage: thumb)

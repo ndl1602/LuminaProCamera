@@ -22,6 +22,8 @@ final class CameraManager: NSObject, ObservableObject {
     @Published var statusToast: String?
     @Published var isCapturing = false
     @Published var lastCapturedThumbnail: UIImage?
+    @Published var lastCapturedPreviewImage: UIImage?
+    @Published var recentAssetIDs: [String] = []
     @Published var isUsingFrontCamera = false
 
     // Instant & Hybrid Mode
@@ -347,7 +349,36 @@ final class CameraManager: NSObject, ObservableObject {
             }
         }
 
-        PHPhotoLibrary.requestAuthorization(for: .addOnly) { _ in }
+        PHPhotoLibrary.requestAuthorization(for: .readWrite) { [weak self] status in
+            if status == .authorized || status == .limited {
+                self?.loadLatestLibraryThumbnail()
+            }
+        }
+    }
+
+    private func loadLatestLibraryThumbnail() {
+        let opts = PHFetchOptions()
+        opts.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        opts.fetchLimit = 1
+        let res = PHAsset.fetchAssets(with: opts)
+        guard let latest = res.firstObject else { return }
+        let reqOpts = PHImageRequestOptions()
+        reqOpts.deliveryMode = .opportunistic
+        reqOpts.resizeMode = .fast
+        PHImageManager.default().requestImage(
+            for: latest,
+            targetSize: CGSize(width: 180, height: 180),
+            contentMode: .aspectFill,
+            options: reqOpts
+        ) { [weak self] img, _ in
+            if let img {
+                DispatchQueue.main.async {
+                    if self?.lastCapturedThumbnail == nil {
+                        self?.lastCapturedThumbnail = img
+                    }
+                }
+            }
+        }
     }
 
     private func configureSession() {
@@ -771,8 +802,11 @@ final class CameraManager: NSObject, ObservableObject {
         let logBadge = logProfile != .off ? logProfile.rawValue : selectedLUT.name
         let summaryLabel = "\(videoResolution.rawValue) \(videoFPS.label) • \(logBadge)"
 
-        videoRecorder.stopRecording(label: summaryLabel) { [weak self] _, message in
+        videoRecorder.stopRecording(label: summaryLabel) { [weak self] success, message in
             self?.showToast(message)
+            if success {
+                self?.loadLatestLibraryThumbnail()
+            }
         }
     }
 
@@ -1142,9 +1176,23 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
                 }
             }
 
+            // Create lightweight 180px thumbnail & crisp 2048px preview image so RAM stays tiny
+            let previewUIImage = thumbImage
+            let smallThumb: UIImage? = {
+                guard let base = thumbImage else { return nil }
+                let maxSide: CGFloat = 180
+                let ratio = min(maxSide / max(base.size.width, 1), maxSide / max(base.size.height, 1))
+                let sz = CGSize(width: max(1, base.size.width * ratio), height: max(1, base.size.height * ratio))
+                return UIGraphicsImageRenderer(size: sz).image { _ in
+                    base.draw(in: CGRect(origin: .zero, size: sz))
+                }
+            }()
+
+            var createdLocalID: String?
             PHPhotoLibrary.shared().performChanges {
                 let req = PHAssetCreationRequest.forAsset()
                 req.addResource(with: .photo, data: encodedData, options: nil)
+                createdLocalID = req.placeholderForCreatedAsset?.localIdentifier
                 if let rawBackup {
                     let rawOpts = PHAssetResourceCreationOptions()
                     rawOpts.shouldMoveFile = false
@@ -1154,8 +1202,14 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
             } completionHandler: { success, _ in
                 DispatchQueue.main.async {
                     self.isCapturing = false
-                    if let thumbImage {
-                        self.lastCapturedThumbnail = thumbImage
+                    if let smallThumb {
+                        self.lastCapturedThumbnail = smallThumb
+                    }
+                    if let previewUIImage {
+                        self.lastCapturedPreviewImage = previewUIImage
+                    }
+                    if let id = createdLocalID {
+                        self.recentAssetIDs.insert(id, at: 0)
                     }
                     if success {
                         self.showToast(rawBackup != nil ? "Đã lưu ảnh LUT + ProRAW" : "Đã lưu ảnh \(self.selectedLUT.name)")
