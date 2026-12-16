@@ -19,10 +19,10 @@
         {
           "version": "2.0.0",
           "buildVersion": "4",
-          "date": "2026-12-15T16:00:00Z",
-          "localizedDescription": "NDLPro Cam v2.0: Quay 4K 24/30/60fps, chế độ Apple Log / NDL-Log + Monitoring LUT, 29 bộ màu 3D LUT chia 7 thể loại có gợi ý chọn nhanh.",
+          "date": "2026-12-15T16:26:04Z",
+          "localizedDescription": "v2.0.0 NDLPro Cam: add copyright (Nguyen Duc Luong) & use fast macos-15-intel runner",
           "downloadURL": "https://github.com/ndl1602/LuminaProCamera/releases/download/v2.0.0/NDLProCam.ipa",
-          "size": 7500000,
+          "size": 6291833,
           "minOSVersion": "17.0"
         }
       ],
