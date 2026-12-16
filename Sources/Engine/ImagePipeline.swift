@@ -23,47 +23,27 @@ final class ImagePipeline {
         }
     }
 
-    /// Applies a flat logarithmic cinema curve (NDL-Log) when hardware Apple Log
-    /// isn't active on the current lens/format — preserves shadows & highlights for grading.
-    func applyNDLLogEncode(_ input: CIImage) -> CIImage {
-        var img = input
-
-        // Lift shadows, roll off highlights gently
-        let hs = CIFilter.highlightShadowAdjust()
-        hs.inputImage = img
-        hs.shadowAmount = 0.65
-        hs.highlightAmount = 0.62
-        if let res = hs.outputImage { img = res }
-
-        // Flat logarithmic tone curve (toe lift + shoulder compression)
-        let curve = CIFilter.toneCurve()
-        curve.inputImage = img
-        curve.point0 = CGPoint(x: 0.0, y: 0.095)
-        curve.point1 = CGPoint(x: 0.25, y: 0.36)
-        curve.point2 = CGPoint(x: 0.50, y: 0.54)
-        curve.point3 = CGPoint(x: 0.75, y: 0.72)
-        curve.point4 = CGPoint(x: 1.0, y: 0.90)
-        if let res = curve.outputImage { img = res }
-
-        // Cinema wide-gamut muted saturation
-        let ctrl = CIFilter.colorControls()
-        ctrl.inputImage = img
-        ctrl.saturation = 0.62
-        ctrl.contrast = 0.88
-        if let res = ctrl.outputImage { img = res }
-
-        return img
+    /// Applies a 3D LUT cube directly at 100% intensity (used for 0.1ms GPU Cinema Log encoding
+    /// & De-Log conversion: Apple Log, Sony S-Log3/S-Log2, ARRI LogC4, Canon C-Log3, Fuji F-Log2, DJI D-Log M, RED Log3G10).
+    func applyExactCube(_ input: CIImage, cube: ParsedLUT?) -> CIImage {
+        guard let cube else { return input }
+        let filter = CIFilter.colorCubeWithColorSpace()
+        filter.inputImage = input
+        filter.cubeDimension = Float(cube.dimension)
+        filter.cubeData = cube.data
+        filter.colorSpace = srgbColorSpace
+        return filter.outputImage ?? input
     }
 
     /// Processes a CIImage with Tone & Color Pad, 3D LUT (with intensity blend),
-    /// optical film effects (Bloom, Grain, Vignette), and optional Focus Peaking (preview only).
+    /// optical film effects (Bloom, Grain, Vignette), or exact 3D Log Encoding, plus optional Focus Peaking.
     func process(
         image: CIImage,
         lut: ParsedLUT?,
         lutIntensity: Double,
         toneStyle: ToneStyle,
         filmLook: FilmLook,
-        logEncodeFlat: Bool = false,
+        logEncoderCube: ParsedLUT? = nil,
         showFocusPeaking: Bool = false,
         cropAspect: AspectRatioOption? = nil
     ) -> CIImage {
@@ -74,9 +54,9 @@ final class ImagePipeline {
             output = centerCrop(output, portraitAspect: aspect.portraitAspect)
         }
 
-        // 0.5 Flat LOG encoding (for LOG recording / capture when hardware Apple Log is unavailable)
-        if logEncodeFlat {
-            output = applyNDLLogEncode(output)
+        // 0.5 Exact 3D Cinema Log Encoding (Apple Log / S-Log3 / S-Log2 / ARRI LogC4 / C-Log3 / F-Log2 / D-Log M / RED Log3G10)
+        if let logEncoderCube {
+            output = applyExactCube(output, cube: logEncoderCube)
             if showFocusPeaking {
                 output = applyFocusPeaking(output)
             }

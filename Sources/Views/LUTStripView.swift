@@ -1,13 +1,14 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Categorized Film-Strip LUT Selector with Vietnamese photography genre tabs,
-/// smart shooting hints, real-time intensity slider, `.cube` importer, and Online LUT Store.
+/// Categorized 148+ Film-Strip LUT Selector with 12 Vietnamese photography genre tabs,
+/// count badges, full searchable LUT Browser, `.cube` importer, and Online LUT Store.
 struct LUTStripView: View {
     @ObservedObject var camera: CameraManager
     @ObservedObject var library: LUTLibrary
     @State private var isImportingCube = false
     @State private var showOnlineStore = false
+    @State private var showFullBrowser = false
 
     private var filteredPresets: [LUTPreset] {
         library.presets(for: camera.selectedGenre)
@@ -50,24 +51,42 @@ struct LUTStripView: View {
             }
             .padding(.horizontal, 14)
 
-            // 2. Categorized Genre Tabs (Chân dung / Trời & Cảnh / Đường phố / Cafe / Đêm / Điện ảnh / Đen trắng)
+            // 2. 12 Categorized Genre Tabs with LUT Counts
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
+                    // Quick Search All 148+ LUTs button
+                    Button {
+                        showFullBrowser = true
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "magnifyingglass")
+                                .font(.system(size: 9.5, weight: .bold))
+                            Text("Tìm màu")
+                                .font(.system(size: 10, weight: .bold))
+                        }
+                        .foregroundStyle(.yellow)
+                        .padding(.horizontal, 9)
+                        .frame(height: 24)
+                        .background(Color.yellow.opacity(0.15))
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(Color.yellow.opacity(0.45), lineWidth: 0.8))
+                    }
+                    .buttonStyle(.plain)
+
                     ForEach(LUTCategory.allCases) { genre in
                         let active = camera.selectedGenre == genre
+                        let count = library.count(for: genre)
                         Button {
                             withAnimation(.easeInOut(duration: 0.16)) {
                                 camera.selectedGenre = genre
                             }
                             UISelectionFeedbackGenerator().selectionChanged()
-                            if genre != .all {
-                                camera.showToast("\(genre.rawValue): \(genre.guideHint)")
-                            }
+                            camera.showToast("\(genre.rawValue): \(genre.guideHint)")
                         } label: {
                             HStack(spacing: 4) {
                                 Image(systemName: genre.icon)
                                     .font(.system(size: 9.5, weight: .semibold))
-                                Text(genre.rawValue)
+                                Text("\(genre.rawValue) (\(count))")
                                     .font(.system(size: 10, weight: active ? .bold : .medium))
                             }
                             .foregroundStyle(active ? .black : .white.opacity(0.78))
@@ -86,7 +105,6 @@ struct LUTStripView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 7) {
                     if camera.selectedGenre == .all {
-                        // Online LUT Store & Update Checker button
                         Button {
                             showOnlineStore = true
                         } label: {
@@ -108,7 +126,6 @@ struct LUTStripView: View {
                         }
                         .buttonStyle(.plain)
 
-                        // Import Custom .cube button
                         Button {
                             isImportingCube = true
                         } label: {
@@ -136,6 +153,9 @@ struct LUTStripView: View {
                         Button {
                             camera.selectedLUT = preset
                             UISelectionFeedbackGenerator().selectionChanged()
+                            if preset.id != "none" {
+                                camera.showToast("\(preset.name) — \(preset.subtitle)")
+                            }
                         } label: {
                             VStack(spacing: 1.5) {
                                 HStack(spacing: 3.5) {
@@ -192,6 +212,134 @@ struct LUTStripView: View {
         .sheet(isPresented: $showOnlineStore) {
             OnlineLUTStoreView(camera: camera, library: library)
         }
+        .sheet(isPresented: $showFullBrowser) {
+            FullLUTBrowserSheetView(camera: camera, library: library)
+        }
+    }
+}
+
+// MARK: - Full Searchable 148+ LUT Browser with Vietnamese Shooting Guides
+
+struct FullLUTBrowserSheetView: View {
+    @ObservedObject var camera: CameraManager
+    @ObservedObject var library: LUTLibrary
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var searchText = ""
+    @State private var filterGenre: LUTCategory = .all
+    @State private var favoritesOnly = false
+
+    private var matchingPresets: [LUTPreset] {
+        let base = library.presets(for: filterGenre, searchText: searchText)
+        if favoritesOnly {
+            return base.filter { library.favoriteIDs.contains($0.id) }
+        }
+        return base
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                // Horizontal Category Filter Bar
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        Button {
+                            favoritesOnly.toggle()
+                        } label: {
+                            Label("Yêu thích", systemImage: favoritesOnly ? "star.fill" : "star")
+                                .font(.caption.bold())
+                                .foregroundStyle(favoritesOnly ? .black : .yellow)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(favoritesOnly ? Color.yellow : Color.white.opacity(0.1))
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+
+                        ForEach(LUTCategory.allCases) { genre in
+                            let active = filterGenre == genre && !favoritesOnly
+                            Button {
+                                favoritesOnly = false
+                                filterGenre = genre
+                            } label: {
+                                Text("\(genre.rawValue) (\(library.count(for: genre)))")
+                                    .font(.caption.bold())
+                                    .foregroundStyle(active ? .black : .white)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(active ? Color.yellow : Color.white.opacity(0.1))
+                                    .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                }
+
+                List {
+                    Section(filterGenre.guideHint) {
+                        ForEach(matchingPresets) { preset in
+                            let selected = camera.selectedLUT.id == preset.id
+                            let isFav = library.favoriteIDs.contains(preset.id)
+                            HStack(spacing: 12) {
+                                Circle()
+                                    .fill(preset.accentColor)
+                                    .frame(width: 12, height: 12)
+
+                                Button {
+                                    camera.selectedLUT = preset
+                                    camera.selectedGenre = (filterGenre == .all) ? camera.selectedGenre : filterGenre
+                                    dismiss()
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        HStack(spacing: 6) {
+                                            Text(preset.name)
+                                                .font(.subheadline.bold())
+                                                .foregroundStyle(selected ? .yellow : .white)
+                                            Text(preset.category)
+                                                .font(.system(size: 9, weight: .bold))
+                                                .foregroundStyle(.secondary)
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 2)
+                                                .background(Color.white.opacity(0.08))
+                                                .clipShape(Capsule())
+                                        }
+                                        Text(preset.detailHint.isEmpty ? preset.subtitle : preset.detailHint)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(2)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+
+                                Spacer()
+
+                                if preset.id != "none" {
+                                    Button {
+                                        library.toggleFavorite(preset)
+                                    } label: {
+                                        Image(systemName: isFav ? "star.fill" : "star")
+                                            .foregroundStyle(isFav ? .yellow : .gray)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(.vertical, 2)
+                        }
+                    }
+                }
+            }
+            .searchable(text: $searchText, prompt: "Tìm màu (vd: da trắng, Đà Lạt, trời, Leica, cưới...)")
+            .navigationTitle("Thư Viện 148+ Bộ Màu LUT")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Đóng") { dismiss() }
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
     }
 }
 
@@ -247,6 +395,7 @@ struct RecipesSheetView: View {
                         }
                     }
                 }
+
                 Section {
                     Text("© 2026 NDLPro Cam — Bản quyền thuộc về Nguyễn Đức Lương")
                         .font(.caption2)

@@ -1,43 +1,55 @@
 import Foundation
 import SwiftUI
 
-// MARK: - LUT Genres (Vietnamese Categorized Photography Guides)
+// MARK: - 12 LUT Genres (Vietnamese Categorized Photography Guides)
 
 enum LUTCategory: String, CaseIterable, Identifiable, Codable {
     case all = "Tất cả"
     case portrait = "Chân dung"
-    case sky = "Trời & Cảnh"
+    case vietnam = "Việt Nam"
+    case sky = "Trời & Biển"
+    case cameraBrand = "Hệ máy ảnh"
+    case film = "Film & Y2K"
     case street = "Đường phố"
-    case cafe = "Cafe & Food"
+    case cafeWedding = "Cưới & Cafe"
     case night = "Chụp đêm"
     case cinema = "Điện ảnh"
     case bw = "Đen trắng"
+    case delog = "De-Log"
 
     var id: String { rawValue }
 
     var icon: String {
         switch self {
         case .all: return "sparkles"
-        case .portrait: return "person.crop.circle"
+        case .portrait: return "person.crop.circle.fill"
+        case .vietnam: return "leaf.fill"
         case .sky: return "cloud.sun.fill"
+        case .cameraBrand: return "camera.aperture"
+        case .film: return "camera.metering.matrix"
         case .street: return "building.2.fill"
-        case .cafe: return "cup.and.saucer.fill"
+        case .cafeWedding: return "cup.and.saucer.fill"
         case .night: return "moon.stars.fill"
-        case .cinema: return "film.fill"
+        case .cinema: return "film.stack.fill"
         case .bw: return "circle.lefthalf.filled"
+        case .delog: return "waveform.path.ecg"
         }
     }
 
     var guideHint: String {
         switch self {
-        case .all: return "29 bộ màu đầy đủ mọi thể loại + LUT tự nhập"
-        case .portrait: return "Chụp người: tôn da mịn sáng, ngược nắng đẹp"
-        case .sky: return "Chụp trời, mây, biển, du lịch & thiên nhiên"
-        case .street: return "Chụp phố, kiến trúc & khoảnh khắc đời thường"
-        case .cafe: return "Quán cafe đèn vàng, đồ ăn & góc sống ảo ấm áp"
-        case .night: return "Đèn đường, bảng hiệu neon, bar & chụp tối"
-        case .cinema: return "Quay 4K điện ảnh, Apple Log & chuyển Rec.709"
-        case .bw: return "Đen trắng nghệ thuật, tương phản Leica & film hạt"
+        case .all: return "148 bộ màu đầy đủ mọi thể loại + LUT tự nhập"
+        case .portrait: return "Chụp người: da trắng hồng, da sứ, ngược nắng, studio Hàn/Nhật"
+        case .vietnam: return "Bản sắc Việt: Hà Nội, Sài Gòn, Đà Lạt, Hội An, Phú Quốc, Hà Giang"
+        case .sky: return "Chụp trời mây xanh trong, biển ngọc, núi rừng & du lịch"
+        case .cameraBrand: return "Giả lập Leica M11/Q3, Fuji X100VI, Hasselblad, Ricoh GR, Canon R5"
+        case .film: return "Màu máy phim Kodak, Fuji, Contax T2, Digicam CCD 2005 & Flash 90s"
+        case .street: return "Đường phố, OOTD thời trang & tạp chí Vogue, Kinfolk, Monocle"
+        case .cafeWedding: return "Quán cafe đèn vàng, đồ ăn ngon mắt & ảnh cưới Hàn/Mỹ trong trẻo"
+        case .night: return "Phố đêm đèn đường, neon, Douyin, Hong Kong 2046 & thiếu sáng"
+        case .cinema: return "Màu phim rạp Hollywood: Kodak 2383, Wong Kar-wai, A24, Dune"
+        case .bw: return "Đen trắng Leica Monochrom, Fuji Acros, Kodak Tri-X & Ilford HP5"
+        case .delog: return "Chuyển file quay Apple Log, S-Log3, ARRI LogC4, C-Log3 về Rec.709"
         }
     }
 }
@@ -48,6 +60,7 @@ struct LUTPreset: Identifiable, Hashable, Codable {
     let id: String
     let name: String
     let subtitle: String
+    var detailHint: String = ""
     let category: String
     let genre: LUTCategory
     let fileName: String? // nil means "Original / None"
@@ -62,6 +75,7 @@ struct LUTPreset: Identifiable, Hashable, Codable {
         id: "none",
         name: "Original",
         subtitle: "Màu gốc chuẩn",
+        detailHint: "Màu trung thực từ cảm biến iPhone 15 Pro, không áp bộ lọc LUT.",
         category: "Gốc",
         genre: .all,
         fileName: nil,
@@ -70,7 +84,79 @@ struct LUTPreset: Identifiable, Hashable, Codable {
     )
 }
 
-// MARK: - Tone & Color Pad (iPhone 16/17/18 Pro Max Photographic Styles Inspired)
+// MARK: - 8 Famous Cinema Log Profiles + Off
+
+enum CinemaLogProfile: String, CaseIterable, Identifiable, Codable {
+    case off = "OFF"
+    case appleLog = "Apple Log"
+    case sonySLog3 = "Sony S-Log3"
+    case sonySLog2 = "Sony S-Log2"
+    case arriLogC4 = "ARRI LogC4"
+    case canonCLog3 = "Canon C-Log3"
+    case fujiFLog2 = "Fuji F-Log2"
+    case djiDLogM = "DJI D-Log M"
+    case redLog3G10 = "RED Log3G10"
+
+    var id: String { rawValue }
+
+    var shortBadge: String {
+        switch self {
+        case .off: return "STD"
+        case .appleLog: return "A-LOG"
+        case .sonySLog3: return "S-LOG3"
+        case .sonySLog2: return "S-LOG2"
+        case .arriLogC4: return "LOGC4"
+        case .canonCLog3: return "C-LOG3"
+        case .fujiFLog2: return "F-LOG2"
+        case .djiDLogM: return "D-LOGM"
+        case .redLog3G10: return "LOG3G10"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .off: return "Quay/chụp ăn ngay áp màu LUT trực tiếp"
+        case .appleLog: return "Chuẩn Apple Log iPhone Pro — tối ưu cảm biến Apple"
+        case .sonySLog3: return "Sony FX3 / A7S III (S-Gamut3.Cine) — dải động cực rộng"
+        case .sonySLog2: return "Sony Alpha S-Log2 — giữ chi tiết trời & vùng sáng mạnh"
+        case .arriLogC4: return "Hollywood ARRI Alexa 35 — vùng sáng chuyển mượt như phim nhựa"
+        case .canonCLog3: return "Canon Cinema EOS — giữ màu da hồng ấm dễ kéo màu"
+        case .fujiFLog2: return "Fujifilm X-H2S / GFX — dải sáng rộng, chuyển màu tự nhiên"
+        case .djiDLogM: return "Phẳng vừa phải kiểu DJI — kéo màu siêu nhanh trên CapCut"
+        case .redLog3G10: return "RED V-Raptor Cinema — tương phản điện ảnh hậu kỳ chuyên sâu"
+        }
+    }
+
+    var encoderCubeFile: String? {
+        switch self {
+        case .off: return nil
+        case .appleLog: return "Encode_AppleLog.cube"
+        case .sonySLog3: return "Encode_SonySLog3.cube"
+        case .sonySLog2: return "Encode_SonySLog2.cube"
+        case .arriLogC4: return "Encode_ARRILogC4.cube"
+        case .canonCLog3: return "Encode_CanonCLog3.cube"
+        case .fujiFLog2: return "Encode_FujiFLog2.cube"
+        case .djiDLogM: return "Encode_DJIDLogM.cube"
+        case .redLog3G10: return "Encode_REDLog3G10.cube"
+        }
+    }
+
+    var delogCubeFile: String? {
+        switch self {
+        case .off: return nil
+        case .appleLog: return "DeLog_AppleLog.cube"
+        case .sonySLog3: return "DeLog_SonySLog3.cube"
+        case .sonySLog2: return "DeLog_SonySLog2.cube"
+        case .arriLogC4: return "DeLog_ARRILogC4.cube"
+        case .canonCLog3: return "DeLog_CanonCLog3.cube"
+        case .fujiFLog2: return "DeLog_FujiFLog2.cube"
+        case .djiDLogM: return "DeLog_DJIDLogM.cube"
+        case .redLog3G10: return "DeLog_REDLog3G10.cube"
+        }
+    }
+}
+
+// MARK: - Tone & Color Pad
 
 struct ToneStyle: Codable, Equatable {
     var tone: Double = 0.0
@@ -114,44 +200,44 @@ struct CameraRecipe: Identifiable, Codable, Equatable {
     static let defaults: [CameraRecipe] = [
         CameraRecipe(
             id: UUID(uuidString: "11111111-1111-1111-1111-111111111111")!,
-            name: "Chân Dung Hàn (Da Mịn)",
-            lutID: "seoul_soft_portrait",
-            lutIntensity: 0.85,
-            toneStyle: ToneStyle(tone: 0.14, color: 0.04, warmth: 0.06),
-            filmLook: FilmLook(grain: 0.06, bloom: 0.18, vignette: 0.08),
+            name: "Da Trắng Hồng Peach Milk",
+            lutID: "peach_milk_portrait",
+            lutIntensity: 0.88,
+            toneStyle: ToneStyle(tone: 0.12, color: 0.04, warmth: 0.04),
+            filmLook: FilmLook(grain: 0.05, bloom: 0.16, vignette: 0.06),
             evBias: 0.3
         ),
         CameraRecipe(
             id: UUID(uuidString: "22222222-2222-2222-2222-222222222222")!,
-            name: "Bầu Trời Nhật Trong Trẻo",
-            lutID: "tokyo_airy_blue",
-            lutIntensity: 0.90,
-            toneStyle: ToneStyle(tone: 0.10, color: 0.12, warmth: -0.08),
+            name: "Trời Biển Nhật Okinawa",
+            lutID: "okinawa_clear_sea",
+            lutIntensity: 0.92,
+            toneStyle: ToneStyle(tone: 0.08, color: 0.12, warmth: -0.06),
             filmLook: FilmLook(grain: 0.05, bloom: 0.10, vignette: 0.05),
             evBias: 0.2
         ),
         CameraRecipe(
             id: UUID(uuidString: "33333333-3333-3333-3333-333333333333")!,
-            name: "Fuji Đường Phố",
-            lutID: "fuji_classic_chrome",
-            lutIntensity: 0.90,
-            toneStyle: ToneStyle(tone: -0.10, color: 0.05, warmth: 0.08),
-            filmLook: FilmLook(grain: 0.18, bloom: 0.12, vignette: 0.15),
-            evBias: -0.3
+            name: "Fuji X100VI Đường Phố",
+            lutID: "fuji_reala_ace",
+            lutIntensity: 0.92,
+            toneStyle: ToneStyle(tone: -0.08, color: 0.05, warmth: 0.05),
+            filmLook: FilmLook(grain: 0.16, bloom: 0.10, vignette: 0.14),
+            evBias: -0.2
         ),
         CameraRecipe(
             id: UUID(uuidString: "44444444-4444-4444-4444-444444444444")!,
-            name: "Cafe Nắng Hoàng Hôn",
-            lutID: "cafe_warm_cozy",
-            lutIntensity: 0.85,
-            toneStyle: ToneStyle(tone: 0.05, color: 0.08, warmth: 0.18),
-            filmLook: FilmLook(grain: 0.14, bloom: 0.24, vignette: 0.14),
-            evBias: 0.0
+            name: "Sài Gòn Cafe Sáng",
+            lutID: "saigon_coffee_morning",
+            lutIntensity: 0.88,
+            toneStyle: ToneStyle(tone: 0.05, color: 0.08, warmth: 0.15),
+            filmLook: FilmLook(grain: 0.14, bloom: 0.22, vignette: 0.12),
+            evBias: 0.1
         ),
         CameraRecipe(
             id: UUID(uuidString: "55555555-5555-5555-5555-555555555555")!,
-            name: "Đà Lạt Sương Mù",
-            lutID: "dalat_misty_pine",
+            name: "Đà Lạt Sương Rừng Thông",
+            lutID: "dalat_misty",
             lutIntensity: 0.90,
             toneStyle: ToneStyle(tone: -0.06, color: 0.05, warmth: -0.08),
             filmLook: FilmLook(grain: 0.14, bloom: 0.20, vignette: 0.18),
@@ -159,26 +245,26 @@ struct CameraRecipe: Identifiable, Codable, Equatable {
         ),
         CameraRecipe(
             id: UUID(uuidString: "66666666-6666-6666-6666-666666666666")!,
-            name: "Đêm Neon Điện Ảnh",
-            lutID: "tokyo_night_800",
-            lutIntensity: 0.88,
-            toneStyle: ToneStyle(tone: -0.12, color: 0.14, warmth: -0.05),
-            filmLook: FilmLook(grain: 0.12, bloom: 0.35, vignette: 0.22),
-            evBias: -0.5
+            name: "Đêm Hồng Kông Wong Kar-wai",
+            lutID: "wong_kar_wai_90s",
+            lutIntensity: 0.90,
+            toneStyle: ToneStyle(tone: -0.14, color: 0.12, warmth: 0.04),
+            filmLook: FilmLook(grain: 0.22, bloom: 0.36, vignette: 0.25),
+            evBias: -0.4
         ),
         CameraRecipe(
             id: UUID(uuidString: "77777777-7777-7777-7777-777777777777")!,
-            name: "Leica Đen Trắng",
-            lutID: "leica_monochrome",
+            name: "Leica M11 Monochrom",
+            lutID: "leica_monochrom_silver",
             lutIntensity: 1.0,
-            toneStyle: ToneStyle(tone: -0.18, color: 0.0, warmth: 0.0),
-            filmLook: FilmLook(grain: 0.26, bloom: 0.10, vignette: 0.28),
+            toneStyle: ToneStyle(tone: -0.15, color: 0.0, warmth: 0.0),
+            filmLook: FilmLook(grain: 0.22, bloom: 0.08, vignette: 0.24),
             evBias: -0.3
         )
     ]
 }
 
-// MARK: - Focal Length (iPhone 15 Pro Optical + Virtual Lenses)
+// MARK: - Focal Length
 
 enum FocalLengthOption: String, CaseIterable, Identifiable {
     case mm13 = "13"
@@ -203,7 +289,7 @@ enum FocalLengthOption: String, CaseIterable, Identifiable {
     }
 }
 
-// MARK: - Video 4K & Log Controls
+// MARK: - Video 4K & FPS
 
 enum VideoResolution: String, CaseIterable, Identifiable {
     case hd1080 = "1080p"
@@ -226,22 +312,6 @@ enum VideoFrameRate: Int, CaseIterable, Identifiable {
 
     var id: Int { rawValue }
     var label: String { "\(rawValue)fps" }
-}
-
-enum LogColorMode: String, CaseIterable, Identifiable {
-    case standardLUT = "STD"
-    case logFlat = "LOG"
-    case logMonitorLUT = "LOG+V"
-
-    var id: String { rawValue }
-
-    var descriptionText: String {
-        switch self {
-        case .standardLUT: return "Màu LUT ăn ngay (Standard)"
-        case .logFlat: return "Ghi LOG phẳng gốc (Chuyên kéo màu)"
-        case .logMonitorLUT: return "LOG + Xem trước LUT (Lưu file LOG gốc)"
-        }
-    }
 }
 
 // MARK: - Capture & Framing Options

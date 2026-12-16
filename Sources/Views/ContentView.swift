@@ -6,6 +6,7 @@ struct ContentView: View {
 
     @State private var showTonePad = false
     @State private var showRecipes = false
+    @State private var showLogPicker = false
     @State private var showLUTStrip = true
     @State private var showLastPhotoSheet = false
     @State private var shutterFlash = false
@@ -64,6 +65,10 @@ struct ContentView: View {
         .onDisappear { camera.stop() }
         .sheet(isPresented: $showRecipes) {
             RecipesSheetView(camera: camera, library: camera.lutLibrary)
+                .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $showLogPicker) {
+            LogProfileSheetView(camera: camera)
                 .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $showLastPhotoSheet) {
@@ -183,16 +188,17 @@ struct ContentView: View {
                 }
             }
 
-            // LOG Color Profile Toggle (STD -> LOG -> LOG+V) — works for BOTH Video & Photo!
+            // 8 Cinema LOG Profiles Picker (STD / A-LOG / S-LOG3 / LOGC4 / C-LOG3 / F-LOG2 / D-LOGM / LOG3G10)
             Button {
-                camera.cycleLogMode()
+                guard !camera.isRecordingVideo else { return }
+                showLogPicker = true
             } label: {
-                Text(camera.logMode.rawValue)
+                Text(camera.logProfile.shortBadge)
                     .font(.system(size: 9.5, weight: .black, design: .monospaced))
-                    .foregroundStyle(camera.logMode == .standardLUT ? .white.opacity(0.75) : .black)
+                    .foregroundStyle(camera.logProfile == .off ? .white.opacity(0.78) : .black)
                     .padding(.horizontal, 8)
                     .frame(height: 27)
-                    .background(camera.logMode == .standardLUT ? Color.white.opacity(0.10) : Color.cyan)
+                    .background(camera.logProfile == .off ? Color.white.opacity(0.10) : Color.cyan)
                     .clipShape(Capsule())
             }
 
@@ -318,16 +324,16 @@ struct ContentView: View {
                 // Live Video Recording Pill & Cinema LOG Badge (Top of viewfinder)
                 VStack {
                     HStack {
-                        if camera.logMode != .standardLUT {
+                        if camera.logProfile != .off {
                             HStack(spacing: 4) {
-                                Text(camera.isHardwareAppleLogActive ? "APPLE LOG" : "NDL-LOG")
+                                Text(camera.logProfile.rawValue.uppercased())
                                     .font(.system(size: 9.5, weight: .black, design: .monospaced))
                                     .foregroundStyle(.black)
                                     .padding(.horizontal, 7)
                                     .padding(.vertical, 3)
                                     .background(Color.cyan)
                                     .clipShape(Capsule())
-                                if camera.logMode == .logMonitorLUT {
+                                if camera.logViewLUTEnabled {
                                     Text("VIEW LUT")
                                         .font(.system(size: 9, weight: .bold, design: .monospaced))
                                         .foregroundStyle(.yellow)
