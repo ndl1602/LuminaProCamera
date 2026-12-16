@@ -35,14 +35,15 @@ final class ImagePipeline {
         return filter.outputImage ?? input
     }
 
-    /// Processes a CIImage with Tone & Color Pad, 3D LUT (with intensity blend),
-    /// optical film effects (Bloom, Grain, Vignette), or exact 3D Log Encoding, plus optional Focus Peaking.
+    /// Processes a CIImage with optional pre-LUT Optical Portrait Bokeh, Tone & Color Pad,
+    /// 3D LUT (with intensity blend), optical film effects (Bloom, Grain, Vignette), or exact 3D Log Encoding.
     func process(
         image: CIImage,
         lut: ParsedLUT?,
         lutIntensity: Double,
         toneStyle: ToneStyle,
         filmLook: FilmLook,
+        preBokehTransform: ((CIImage) -> CIImage)? = nil,
         logEncoderCube: ParsedLUT? = nil,
         showFocusPeaking: Bool = false,
         cropAspect: AspectRatioOption? = nil
@@ -52,6 +53,11 @@ final class ImagePipeline {
         // 0. Optional aspect-ratio center crop (used on capture)
         if let aspect = cropAspect {
             output = centerCrop(output, portraitAspect: aspect.portraitAspect)
+        }
+
+        // 0.2 Optical Portrait Bokeh BEFORE 3D LUT & Film Grain (just like a real camera lens!)
+        if let preBokehTransform {
+            output = preBokehTransform(output)
         }
 
         // 0.5 Exact 3D Cinema Log Encoding (Apple Log / S-Log3 / S-Log2 / ARRI LogC4 / C-Log3 / F-Log2 / D-Log M / RED Log3G10)

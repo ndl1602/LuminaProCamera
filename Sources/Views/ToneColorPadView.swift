@@ -46,13 +46,7 @@ struct ToneColorPadView: View {
             }
         }
         .padding(14)
-        .background(.ultraThinMaterial.opacity(0.92))
-        .background(Color.black.opacity(0.65))
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .stroke(Color.white.opacity(0.14), lineWidth: 1)
-        )
+        .liquidGlassPanel(cornerRadius: 22)
         .buttonStyle(.plain)
     }
 

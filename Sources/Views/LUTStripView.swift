@@ -64,12 +64,10 @@ struct LUTStripView: View {
                             Text("Tìm màu")
                                 .font(.system(size: 10, weight: .bold))
                         }
-                        .foregroundStyle(.yellow)
+                        .foregroundStyle(Color(hex: "#FFD60A"))
                         .padding(.horizontal, 9)
-                        .frame(height: 24)
-                        .background(Color.yellow.opacity(0.15))
-                        .clipShape(Capsule())
-                        .overlay(Capsule().stroke(Color.yellow.opacity(0.45), lineWidth: 0.8))
+                        .frame(height: 25)
+                        .liquidGlass()
                     }
                     .buttonStyle(.plain)
 
@@ -89,11 +87,10 @@ struct LUTStripView: View {
                                 Text("\(genre.rawValue) (\(count))")
                                     .font(.system(size: 10, weight: active ? .bold : .medium))
                             }
-                            .foregroundStyle(active ? .black : .white.opacity(0.78))
+                            .foregroundStyle(active ? .black : .white.opacity(0.88))
                             .padding(.horizontal, 9)
-                            .frame(height: 24)
-                            .background(active ? Color.yellow : Color.white.opacity(0.09))
-                            .clipShape(Capsule())
+                            .frame(height: 25)
+                            .liquidGlass(active: active)
                         }
                         .buttonStyle(.plain)
                     }
@@ -175,14 +172,9 @@ struct LUTStripView: View {
                                     .lineLimit(1)
                                     .foregroundStyle(isSelected ? .black.opacity(0.68) : .white.opacity(0.55))
                             }
-                            .padding(.horizontal, 9)
-                            .frame(height: 44)
-                            .background(isSelected ? Color.white : Color.white.opacity(0.09))
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .stroke(isSelected ? preset.accentColor : Color.white.opacity(0.12), lineWidth: isSelected ? 1.8 : 0.75)
-                            )
+                            .padding(.horizontal, 9.5)
+                            .frame(height: 45)
+                            .liquidGlass(active: isSelected, tint: .white, cornerRadius: 12)
                         }
                         .buttonStyle(.plain)
                     }

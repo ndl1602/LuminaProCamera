@@ -336,9 +336,66 @@ enum AspectRatioOption: String, CaseIterable, Identifiable {
 
 enum CaptureMode: String, CaseIterable, Identifiable {
     case photo = "PHOTO"
+    case portrait = "CHÂN DUNG"
     case video = "VIDEO"
 
     var id: String { rawValue }
+}
+
+// MARK: - Portrait Optical Bokeh Lens Styles & Simulated Aperture
+
+enum PortraitLensStyle: String, CaseIterable, Identifiable, Codable {
+    case noctilux = "Noctilux 50"
+    case summilux = "Summilux 35"
+    case canon85L = "Canon 85L"
+    case helios58 = "Helios Swirl"
+
+    var id: String { rawValue }
+
+    var subtitle: String {
+        switch self {
+        case .noctilux: return "Bokeh tròn kem mịn Leica f/1.2"
+        case .summilux: return "Xóa phông tự nhiên điện ảnh"
+        case .canon85L: return "Chân dung kem bơ, tách khối 3D"
+        case .helios58: return "Viền bóng bokeh sáng rõ cổ điển"
+        }
+    }
+
+    var ringAmount: Float {
+        switch self {
+        case .noctilux: return 0.62
+        case .summilux: return 0.30
+        case .canon85L: return 0.22
+        case .helios58: return 0.88
+        }
+    }
+
+    var ringSize: Float {
+        switch self {
+        case .noctilux: return 0.11
+        case .summilux: return 0.08
+        case .canon85L: return 0.09
+        case .helios58: return 0.15
+        }
+    }
+
+    var softness: Float {
+        switch self {
+        case .noctilux: return 0.95
+        case .summilux: return 1.15
+        case .canon85L: return 1.35
+        case .helios58: return 0.68
+        }
+    }
+
+    var blurMultiplier: Double {
+        switch self {
+        case .noctilux: return 1.12
+        case .summilux: return 0.95
+        case .canon85L: return 1.18
+        case .helios58: return 1.05
+        }
+    }
 }
 
 enum FrameStyle: String, CaseIterable, Identifiable {

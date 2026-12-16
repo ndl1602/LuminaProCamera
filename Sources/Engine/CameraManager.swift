@@ -25,8 +25,15 @@ final class CameraManager: NSObject, ObservableObject {
     @Published var toneStyle = ToneStyle()
     @Published var filmLook = FilmLook()
 
-    // Framing, 4K Video & 8 Cinema Log Profiles
+    // Framing, Portrait Bokeh, 4K Video & 8 Cinema Log Profiles
     @Published var captureMode: CaptureMode = .photo
+    @Published var portraitAperture: Double = 1.4 {
+        didSet { syncRenderState() }
+    }
+    @Published var portraitLensStyle: PortraitLensStyle = .noctilux {
+        didSet { syncRenderState() }
+    }
+    @Published var portraitSubjectDetected = false
     @Published var videoResolution: VideoResolution = .uhd4K
     @Published var videoFPS: VideoFrameRate = .fps30
     @Published var logProfile: CinemaLogProfile = .off {
@@ -72,6 +79,7 @@ final class CameraManager: NSObject, ObservableObject {
 
     // MARK: - Core Engines
     let pipeline = ImagePipeline()
+    let portraitEngine = PortraitEngine()
     let lutLibrary = LUTLibrary()
     var onFrameRendered: ((CIImage) -> Void)?
 
@@ -108,6 +116,9 @@ final class CameraManager: NSObject, ObservableObject {
     private var renderLogProfile: CinemaLogProfile = .off
     private var renderLogViewLUT = true
     private var renderHardwareAppleLog = false
+    private var renderIsPortrait = false
+    private var renderPortraitAperture: Double = 1.4
+    private var renderPortraitStyle: PortraitLensStyle = .noctilux
     private var activeLogEncoderCube: ParsedLUT?
     private var activeDeLogCube: ParsedLUT?
 
@@ -149,6 +160,9 @@ final class CameraManager: NSObject, ObservableObject {
         renderLogProfile = logProfile
         renderLogViewLUT = logViewLUTEnabled
         renderHardwareAppleLog = isHardwareAppleLogActive
+        renderIsPortrait = (captureMode == .portrait)
+        renderPortraitAperture = portraitAperture
+        renderPortraitStyle = portraitLensStyle
         stateLock.unlock()
     }
 
@@ -164,7 +178,26 @@ final class CameraManager: NSObject, ObservableObject {
     func setCaptureMode(_ mode: CaptureMode) {
         guard !isRecordingVideo, captureMode != mode else { return }
         captureMode = mode
+        if mode == .portrait {
+            selectedGenre = .portrait
+            if !isUsingFrontCamera && (focalLength == .mm13 || focalLength == .mm24) {
+                setFocalLength(.mm48)
+            }
+            showToast("Chân dung xóa phông • \(portraitLensStyle.rawValue) f/\(String(format: "%.1f", portraitAperture))")
+        } else {
+            portraitEngine.reset()
+            portraitSubjectDetected = false
+        }
+        syncRenderState()
         reconfigureSessionFormat()
+    }
+
+    func cyclePortraitLensStyle() {
+        let all = PortraitLensStyle.allCases
+        if let idx = all.firstIndex(of: portraitLensStyle) {
+            portraitLensStyle = all[(idx + 1) % all.count]
+            showToast("\(portraitLensStyle.rawValue): \(portraitLensStyle.subtitle)")
+        }
     }
 
     func cycleVideoResolution() {
@@ -204,7 +237,7 @@ final class CameraManager: NSObject, ObservableObject {
             guard let self, let device = self.currentDevice else { return }
 
             let targetPreset: AVCaptureSession.Preset
-            if mode == .photo {
+            if mode == .photo || mode == .portrait {
                 targetPreset = .photo
             } else if res == .uhd4K, self.session.canSetSessionPreset(.hd4K3840x2160) {
                 targetPreset = .hd4K3840x2160
@@ -853,21 +886,37 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapture
         let profile = renderLogProfile
         let viewLUT = renderLogViewLUT
         let hwAppleLog = renderHardwareAppleLog
+        let isPortrait = renderIsPortrait
+        let fStop = renderPortraitAperture
+        let lensStyle = renderPortraitStyle
         let logEncoder = activeLogEncoderCube
         let delogCube = activeDeLogCube
         stateLock.unlock()
+
+        if isPortrait {
+            portraitEngine.updateLiveMaskAsync(from: inputImage) { [weak self] detected in
+                self?.portraitSubjectDetected = detected
+            }
+        }
+
+        let liveBokehClosure: ((CIImage) -> CIImage)? = isPortrait
+            ? { [weak self] img in
+                self?.portraitEngine.applyLivePortraitBokeh(to: img, fStop: fStop, style: lensStyle) ?? img
+            }
+            : nil
 
         let previewImage: CIImage
         let recordImage: CIImage
 
         if profile == .off {
-            // Standard Instant LUT mode
+            // Standard Instant LUT mode (with real-time Portrait Bokeh when in CHÂN DUNG mode)
             previewImage = pipeline.process(
                 image: inputImage,
                 lut: lut,
                 lutIntensity: intensity,
                 toneStyle: tone,
                 filmLook: film,
+                preBokehTransform: liveBokehClosure,
                 logEncoderCube: nil,
                 showFocusPeaking: peaking
             )
@@ -878,6 +927,7 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapture
                     lutIntensity: intensity,
                     toneStyle: tone,
                     filmLook: film,
+                    preBokehTransform: liveBokehClosure,
                     logEncoderCube: nil,
                     showFocusPeaking: false
                 )
@@ -981,6 +1031,9 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
         let tone = renderToneStyle
         let film = renderFilmLook
         let profile = renderLogProfile
+        let isPortrait = renderIsPortrait
+        let fStop = renderPortraitAperture
+        let lensStyle = renderPortraitStyle
         let logEncoder = activeLogEncoderCube
         stateLock.unlock()
 
@@ -989,6 +1042,9 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
         let rawBackup = pendingRawData
         let focalText = focalLength.label
         let apertureText: String = {
+            if isPortrait {
+                return String(format: "f/%.1f", fStop)
+            }
             switch focalLength {
             case .mm13: return "f/2.2"
             case .mm77: return "f/2.8"
@@ -1001,12 +1057,19 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
+            let captureBokehClosure: ((CIImage) -> CIImage)? = isPortrait
+                ? { img in
+                    self.portraitEngine.renderCapturedPortraitBokeh(image: img, fStop: fStop, style: lensStyle)
+                }
+                : nil
+
             let baked = self.pipeline.process(
                 image: ciRaw,
                 lut: lut,
                 lutIntensity: intensity,
                 toneStyle: tone,
                 filmLook: film,
+                preBokehTransform: captureBokehClosure,
                 logEncoderCube: profile != .off ? logEncoder : nil,
                 showFocusPeaking: false,
                 cropAspect: aspect
