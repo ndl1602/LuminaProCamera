@@ -63,6 +63,8 @@ final class CameraManager: NSObject, ObservableObject {
     @Published var isRecordingVideo = false
     @Published var recordingSeconds: Int = 0
     @Published var focalLength: FocalLengthOption = .mm24
+    /// Live zoom multiplier relative to 24mm 1x (0.5x = 13mm ... 10.0x = 240mm)
+    @Published var displayZoom: Double = 1.0
     @Published var aspectRatio: AspectRatioOption = .ratio4x3
     @Published var captureQuality: CaptureQuality = .heif48
     @Published var flashMode: AVCaptureDevice.FlashMode = .off
@@ -110,6 +112,9 @@ final class CameraManager: NSObject, ObservableObject {
     private var hasAudioInput = false
     private var recordingTimer: Timer?
     private var lastFrameSize: CGSize = CGSize(width: 1080, height: 1920)
+    private let zoomLock = NSLock()
+    private var pendingContinuousZoom: Double?
+    private var isDrainingZoom = false
 
     private var videoInput: AVCaptureDeviceInput?
     private var currentDevice: AVCaptureDevice?
@@ -514,6 +519,7 @@ final class CameraManager: NSObject, ObservableObject {
             DispatchQueue.main.async {
                 self.isUsingFrontCamera = nextFront
                 self.focalLength = .mm24
+                self.displayZoom = 1.0
                 self.minISO = newDevice.activeFormat.minISO
                 self.maxISO = min(newDevice.activeFormat.maxISO, 6400)
             }
@@ -523,10 +529,22 @@ final class CameraManager: NSObject, ObservableObject {
         }
     }
 
-    // MARK: - Focal Length & Zoom
+    // MARK: - Focal Length & Coalesced 120Hz Swipe/Pinch Zoom
+
+    var displayMillimeters: Int {
+        // Exact optical labels at prime detents, smooth continuous interpolation everywhere else
+        if abs(displayZoom - 0.5) < 0.02 { return 13 }
+        if abs(displayZoom - 1.0) < 0.02 { return 24 }
+        if abs(displayZoom - 1.167) < 0.02 { return 28 }
+        if abs(displayZoom - 1.458) < 0.02 { return 35 }
+        if abs(displayZoom - 2.0) < 0.03 { return 48 }
+        if abs(displayZoom - 3.0) < 0.04 { return 77 }
+        return max(13, Int(round(24.0 * displayZoom)))
+    }
 
     func setFocalLength(_ option: FocalLengthOption) {
         focalLength = option
+        displayZoom = option.relativeZoomFrom1x
         sessionQueue.async { [weak self] in
             self?.applyFocalLength(option)
         }
@@ -540,21 +558,79 @@ final class CameraManager: NSObject, ObservableObject {
         )
         do {
             try device.lockForConfiguration()
-            device.ramp(toVideoZoomFactor: targetZoom, withRate: 12.0)
+            // Natural cinema-damped optical ramp (~6.5 stops/sec)
+            device.ramp(toVideoZoomFactor: targetZoom, withRate: 6.5)
             device.unlockForConfiguration()
         } catch {}
     }
 
-    func pinchZoom(scale: CGFloat, baseZoom: CGFloat) {
+    /// Coalesced continuous zoom called at 60/120Hz during 1-thumb ruler swipe or 2-finger pinch.
+    /// Never builds up a queue backlog on `sessionQueue` -> 0ms thumb latency!
+    func setContinuousDisplayZoom(_ newDisplayZoom: Double) {
+        let clamped = max(0.5, min(10.0, newDisplayZoom))
+        if abs(displayZoom - clamped) > 0.002 {
+            displayZoom = clamped
+        }
+
+        // Keep nearest preset highlighted for EXIF & UI sync
+        var nearest: FocalLengthOption = .mm24
+        var bestDiff = Double.greatestFiniteMagnitude
+        for opt in FocalLengthOption.allCases {
+            let d = abs(log2(clamped) - log2(opt.relativeZoomFrom1x))
+            if d < bestDiff {
+                bestDiff = d
+                nearest = opt
+            }
+        }
+        if focalLength != nearest {
+            focalLength = nearest
+        }
+
+        zoomLock.lock()
+        pendingContinuousZoom = clamped
+        let shouldDispatch = !isDrainingZoom
+        if shouldDispatch {
+            isDrainingZoom = true
+        }
+        zoomLock.unlock()
+
+        guard shouldDispatch else { return }
+
         sessionQueue.async { [weak self] in
-            guard let device = self?.currentDevice else { return }
-            let target = max(device.minAvailableVideoZoomFactor, min(min(device.maxAvailableVideoZoomFactor, 15.0), baseZoom * scale))
+            self?.drainContinuousZoomOnSessionQueue()
+        }
+    }
+
+    private func drainContinuousZoomOnSessionQueue() {
+        while true {
+            zoomLock.lock()
+            guard let targetDisplay = pendingContinuousZoom else {
+                isDrainingZoom = false
+                zoomLock.unlock()
+                return
+            }
+            pendingContinuousZoom = nil
+            zoomLock.unlock()
+
+            guard let device = currentDevice, !isUsingFrontCamera else { continue }
+            let rawFactor = base1xZoomFactor * CGFloat(targetDisplay)
+            let clampedHardware = max(
+                device.minAvailableVideoZoomFactor,
+                min(min(device.maxAvailableVideoZoomFactor, base1xZoomFactor * 10.0), rawFactor)
+            )
             do {
                 try device.lockForConfiguration()
-                device.videoZoomFactor = target
+                if device.isRampingVideoZoom {
+                    device.cancelVideoZoomRamp()
+                }
+                device.videoZoomFactor = clampedHardware
                 device.unlockForConfiguration()
             } catch {}
         }
+    }
+
+    func pinchZoom(scale: CGFloat, baseDisplayZoom: Double) {
+        setContinuousDisplayZoom(baseDisplayZoom * Double(scale))
     }
 
     var currentZoomFactor: CGFloat {
@@ -1114,7 +1190,7 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
         let aspect = aspectRatio
         let activeFrame = frameStyle
         let rawBackup = pendingRawData
-        let focalText = focalLength.label
+        let focalText = "\(displayMillimeters)mm"
         let apertureText: String = {
             if isPortrait {
                 return String(format: "f/%.1f", fStop)

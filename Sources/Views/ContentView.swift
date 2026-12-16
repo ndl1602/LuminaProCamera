@@ -11,7 +11,7 @@ struct ContentView: View {
     @State private var showLUTStrip = true
     @State private var showLastPhotoSheet = false
     @State private var shutterFlash = false
-    @State private var pinchStartZoom: CGFloat = 1.0
+    @State private var pinchStartDisplayZoom: Double?
 
     private let goldTint = Color(hex: "#FFD60A")
     private let cyanTint = Color(hex: "#32ADE6")
@@ -284,10 +284,14 @@ struct ContentView: View {
                     .gesture(
                         MagnificationGesture()
                             .onChanged { value in
-                                camera.pinchZoom(scale: value, baseZoom: pinchStartZoom)
+                                let base = pinchStartDisplayZoom ?? camera.displayZoom
+                                if pinchStartDisplayZoom == nil {
+                                    pinchStartDisplayZoom = base
+                                }
+                                camera.pinchZoom(scale: value, baseDisplayZoom: base)
                             }
                             .onEnded { _ in
-                                pinchStartZoom = camera.currentZoomFactor
+                                pinchStartDisplayZoom = nil
                             }
                     )
 
@@ -468,32 +472,10 @@ struct ContentView: View {
                         }
                     }
 
-                    // Floating Liquid Glass Focal Length Capsule (13 · 24 · 28 · 35 · 48 · 77)
+                    // Floating Liquid Glass Swipe-to-Zoom Ruler Wheel & Focal Capsule
                     if !camera.isUsingFrontCamera {
-                        HStack(spacing: 3) {
-                            ForEach(FocalLengthOption.allCases) { lens in
-                                let active = camera.focalLength == lens
-                                Button {
-                                    camera.setFocalLength(lens)
-                                    UISelectionFeedbackGenerator().selectionChanged()
-                                } label: {
-                                    Text(active ? "\(lens.rawValue)mm" : lens.rawValue)
-                                        .font(.system(size: 11, weight: active ? .black : .semibold, design: .rounded))
-                                        .foregroundStyle(active ? .black : .white.opacity(0.92))
-                                        .padding(.horizontal, active ? 9.5 : 7.5)
-                                        .frame(height: 26)
-                                        .background {
-                                            if active {
-                                                Capsule().fill(goldTint)
-                                            }
-                                        }
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 3.5)
-                        .liquidGlassPanel(cornerRadius: 999)
-                        .padding(.bottom, 10)
+                        ZoomDialControlView(camera: camera)
+                            .padding(.bottom, 10)
                     }
                 }
                 .frame(width: frameSize.width, height: frameSize.height)
