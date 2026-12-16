@@ -5,6 +5,15 @@ import Photos
 import SwiftUI
 import UIKit
 
+/// Isolated telemetry observable so 10-15Hz Pro Mode updates (Histogram, Horizon Level, ISO/SS)
+/// NEVER trigger SwiftUI re-renders of ContentView or the 148-LUT strip!
+final class ProTelemetry: ObservableObject {
+    @Published var liveISO: Int = 100
+    @Published var liveShutterLabel: String = "1/120"
+    @Published var histogramBins: [Float] = Array(repeating: 0, count: 32)
+    @Published var rollAngleDegrees: Double = 0.0
+}
+
 /// Main AVFoundation + Metal + CoreMotion camera controller engineered for iPhone 15 Pro.
 final class CameraManager: NSObject, ObservableObject {
     // MARK: - Published UI State
@@ -16,7 +25,12 @@ final class CameraManager: NSObject, ObservableObject {
     @Published var isUsingFrontCamera = false
 
     // Instant & Hybrid Mode
-    @Published var isProMode = false
+    @Published var isProMode = false {
+        didSet {
+            syncRenderState()
+            updateMotionMonitoring()
+        }
+    }
     @Published var selectedGenre: LUTCategory = .all
     @Published var selectedLUT: LUTPreset = .none {
         didSet { updateActiveLUT() }
@@ -71,11 +85,8 @@ final class CameraManager: NSObject, ObservableObject {
     @Published var focusIndicatorPoint: CGPoint?
     @Published var isAEAFSecured = false
 
-    // Live Telemetry
-    @Published var liveISO: Int = 100
-    @Published var liveShutterLabel: String = "1/120"
-    @Published var histogramBins: [Float] = Array(repeating: 0, count: 32)
-    @Published var rollAngleDegrees: Double = 0.0
+    // Isolated Pro Telemetry (Zero main-UI re-render overhead!)
+    let proTelemetry = ProTelemetry()
 
     // MARK: - Core Engines
     let pipeline = ImagePipeline()
@@ -85,8 +96,9 @@ final class CameraManager: NSObject, ObservableObject {
 
     // MARK: - Private AVFoundation & Threading
     private let session = AVCaptureSession()
-    private let sessionQueue = DispatchQueue(label: "com.luminapro.camera.session", qos: .userInitiated)
-    private let videoQueue = DispatchQueue(label: "com.luminapro.camera.video", qos: .userInteractive)
+    private let sessionQueue = DispatchQueue(label: "com.ndl.procam.session", qos: .userInitiated)
+    private let videoQueue = DispatchQueue(label: "com.ndl.procam.video", qos: .userInteractive)
+    private let lutQueue = DispatchQueue(label: "com.ndl.procam.lutloader", qos: .userInitiated)
     private let photoOutput = AVCapturePhotoOutput()
     private let videoOutput = AVCaptureVideoDataOutput()
     private let audioOutput = AVCaptureAudioDataOutput()
@@ -137,7 +149,7 @@ final class CameraManager: NSObject, ObservableObject {
 
     func start() {
         checkPermissionsAndConfigure()
-        startMotionUpdates()
+        updateMotionMonitoring()
     }
 
     func stop() {
@@ -292,8 +304,23 @@ final class CameraManager: NSObject, ObservableObject {
     }
 
     private func updateActiveLUT() {
-        activeParsedLUT = lutLibrary.parsedLUT(for: selectedLUT)
-        syncRenderState()
+        let preset = selectedLUT
+        if preset.fileName == nil {
+            activeParsedLUT = nil
+            syncRenderState()
+            return
+        }
+        lutQueue.async { [weak self] in
+            guard let self else { return }
+            let parsed = self.lutLibrary.parsedLUT(for: preset)
+            self.stateLock.lock()
+            // Guard against race if user tapped another LUT quickly
+            if self.selectedLUT.id == preset.id {
+                self.activeParsedLUT = parsed
+                self.renderLUT = parsed
+            }
+            self.stateLock.unlock()
+        }
     }
 
     // MARK: - Permissions & Session Setup
@@ -833,15 +860,21 @@ final class CameraManager: NSObject, ObservableObject {
         }
     }
 
-    // MARK: - Horizon Level (CoreMotion)
+    // MARK: - Horizon Level (CoreMotion — ONLY runs when PRO mode is active!)
 
-    private func startMotionUpdates() {
-        guard motionManager.isDeviceMotionAvailable else { return }
-        motionManager.deviceMotionUpdateInterval = 1.0 / 25.0
-        motionManager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
-            guard let gravity = motion?.gravity else { return }
-            let angle = atan2(gravity.x, -gravity.y) * 180.0 / .pi
-            self?.rollAngleDegrees = angle
+    private func updateMotionMonitoring() {
+        if isProMode {
+            guard motionManager.isDeviceMotionAvailable, !motionManager.isDeviceMotionActive else { return }
+            motionManager.deviceMotionUpdateInterval = 1.0 / 15.0
+            motionManager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
+                guard let self, let gravity = motion?.gravity else { return }
+                let angle = atan2(gravity.x, -gravity.y) * 180.0 / .pi
+                if abs(angle - self.proTelemetry.rollAngleDegrees) > 0.25 {
+                    self.proTelemetry.rollAngleDegrees = angle
+                }
+            }
+        } else if motionManager.isDeviceMotionActive {
+            motionManager.stopDeviceMotionUpdates()
         }
     }
 
@@ -873,8 +906,9 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapture
         }
 
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-        let inputImage = CIImage(cvPixelBuffer: pixelBuffer)
-        lastFrameSize = inputImage.extent.size
+        let fullInputImage = CIImage(cvPixelBuffer: pixelBuffer)
+        let fullExtent = fullInputImage.extent
+        lastFrameSize = fullExtent.size
 
         stateLock.lock()
         let lut = renderLUT
@@ -893,8 +927,17 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapture
         let delogCube = activeDeLogCube
         stateLock.unlock()
 
+        let recordingNow = isRecordingVideo
+
+        // Downscale preview buffer to crisp Retina ~960px width (10x fewer pixels than 12MP!)
+        // so live 60fps viewfinder runs effortlessly cool & smooth on GPU!
+        let previewScale = min(1.0, 960.0 / max(fullExtent.width, 1.0))
+        let previewSource = previewScale < 0.99
+            ? fullInputImage.transformed(by: CGAffineTransform(scaleX: previewScale, y: previewScale))
+            : fullInputImage
+
         if isPortrait {
-            portraitEngine.updateLiveMaskAsync(from: inputImage) { [weak self] detected in
+            portraitEngine.updateLiveMaskAsync(from: pixelBuffer) { [weak self] detected in
                 self?.portraitSubjectDetected = detected
             }
         }
@@ -906,12 +949,10 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapture
             : nil
 
         let previewImage: CIImage
-        let recordImage: CIImage
 
         if profile == .off {
-            // Standard Instant LUT mode (with real-time Portrait Bokeh when in CHÂN DUNG mode)
             previewImage = pipeline.process(
-                image: inputImage,
+                image: previewSource,
                 lut: lut,
                 lutIntensity: intensity,
                 toneStyle: tone,
@@ -920,33 +961,25 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapture
                 logEncoderCube: nil,
                 showFocusPeaking: peaking
             )
-            recordImage = peaking
-                ? pipeline.process(
-                    image: inputImage,
+            if recordingNow {
+                let recordImage = pipeline.process(
+                    image: fullInputImage,
                     lut: lut,
                     lutIntensity: intensity,
                     toneStyle: tone,
                     filmLook: film,
-                    preBokehTransform: liveBokehClosure,
+                    preBokehTransform: nil,
                     logEncoderCube: nil,
                     showFocusPeaking: false
                 )
-                : previewImage
-        } else {
-            // Cinema Log Mode (Apple Log / S-Log3 / S-Log2 / ARRI LogC4 / C-Log3 / F-Log2 / D-Log M / RED Log3G10)
-            let flatLog: CIImage
-            if profile == .appleLog && hwAppleLog {
-                flatLog = inputImage
-            } else {
-                flatLog = pipeline.applyExactCube(inputImage, cube: logEncoder)
+                let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+                videoRecorder.appendVideoFrame(image: recordImage, timestamp: pts)
             }
-            recordImage = flatLog
-
+        } else {
             if viewLUT {
-                // Monitoring View LUT ON: Display clean Rec.709 + creative LUT on screen while recording pure flat Log!
                 let baseRec709 = (profile == .appleLog && hwAppleLog)
-                    ? pipeline.applyExactCube(inputImage, cube: delogCube)
-                    : inputImage
+                    ? pipeline.applyExactCube(previewSource, cube: delogCube)
+                    : previewSource
                 previewImage = pipeline.process(
                     image: baseRec709,
                     lut: lut,
@@ -957,10 +990,12 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapture
                     showFocusPeaking: peaking
                 )
             } else {
-                // Monitoring View LUT OFF: Display actual flat Log signal on viewfinder
+                let flatPreview = (profile == .appleLog && hwAppleLog)
+                    ? previewSource
+                    : pipeline.applyExactCube(previewSource, cube: logEncoder)
                 previewImage = peaking
                     ? pipeline.process(
-                        image: flatLog,
+                        image: flatPreview,
                         lut: nil,
                         lutIntensity: 0,
                         toneStyle: ToneStyle(),
@@ -968,30 +1003,35 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapture
                         logEncoderCube: nil,
                         showFocusPeaking: true
                     )
-                    : flatLog
+                    : flatPreview
+            }
+
+            if recordingNow {
+                let flatFull = (profile == .appleLog && hwAppleLog)
+                    ? fullInputImage
+                    : pipeline.applyExactCube(fullInputImage, cube: logEncoder)
+                let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+                videoRecorder.appendVideoFrame(image: flatFull, timestamp: pts)
             }
         }
 
+        // Renders directly to CAMetalLayer on videoQueue — ZERO main-thread dispatch!
         onFrameRendered?(previewImage)
 
-        if isRecordingVideo {
-            let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
-            videoRecorder.appendVideoFrame(image: recordImage, timestamp: pts)
-        }
+        // ONLY compute Histogram & update live telemetry when PRO mode is actually open!
+        if pro {
+            frameCounter += 1
+            if frameCounter % 15 == 0 {
+                let bins = pipeline.computeHistogram(from: previewImage)
+                let iso = Int(currentDevice?.iso ?? 100)
+                let dur = CMTimeGetSeconds(currentDevice?.exposureDuration ?? CMTime(value: 1, timescale: 120))
+                let shutterText = dur > 0 ? (dur >= 0.5 ? String(format: "%.1fs", dur) : "1/\(max(1, Int(round(1.0 / dur))))") : "Auto"
 
-        // Throttled live telemetry + histogram (every 10 frames ~ 6Hz)
-        frameCounter += 1
-        if frameCounter % 10 == 0 {
-            let bins = pro ? pipeline.computeHistogram(from: previewImage) : []
-            let iso = Int(currentDevice?.iso ?? 100)
-            let dur = CMTimeGetSeconds(currentDevice?.exposureDuration ?? CMTime(value: 1, timescale: 120))
-            let shutterText = dur > 0 ? (dur >= 0.5 ? String(format: "%.1fs", dur) : "1/\(max(1, Int(round(1.0 / dur))))") : "Auto"
-
-            DispatchQueue.main.async { [weak self] in
-                self?.liveISO = iso
-                self?.liveShutterLabel = shutterText
-                if pro && !bins.isEmpty {
-                    self?.histogramBins = bins
+                DispatchQueue.main.async { [weak self] in
+                    guard let tel = self?.proTelemetry else { return }
+                    if tel.liveISO != iso { tel.liveISO = iso }
+                    if tel.liveShutterLabel != shutterText { tel.liveShutterLabel = shutterText }
+                    tel.histogramBins = bins
                 }
             }
         }
@@ -1051,8 +1091,9 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
             default: return "f/1.78"
             }
         }()
-        let shutterText = liveShutterLabel
-        let isoNum = liveISO
+        let isoNum = Int(currentDevice?.iso ?? 100)
+        let dur = CMTimeGetSeconds(currentDevice?.exposureDuration ?? CMTime(value: 1, timescale: 120))
+        let shutterText = dur > 0 ? (dur >= 0.5 ? String(format: "%.1fs", dur) : "1/\(max(1, Int(round(1.0 / dur))))") : "1/120"
         let lutTitle = (profile != .off) ? profile.rawValue : selectedLUT.name
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in

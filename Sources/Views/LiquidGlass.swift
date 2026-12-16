@@ -1,62 +1,55 @@
 import SwiftUI
 
-// MARK: - iOS Liquid Glass Optical Design System (NDLPro Cam)
+// MARK: - High-Performance 120Hz ProMotion Liquid Glass Design System
+// Uses real UIVisualEffectView (.ultraThinMaterial) ONLY on outer floating docks (max 4 on screen),
+// and zero-blur specular optical glass on inner buttons & scrolling LazyHStack cells for 0ms lag!
 
 struct LiquidGlassCapsuleModifier: ViewModifier {
     var active: Bool = false
-    var tint: Color = .yellow
+    var tint: Color = Color(hex: "#FFD60A")
     var cornerRadius: CGFloat = 999
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content
             .background {
-                ZStack {
-                    shape.fill(.ultraThinMaterial)
-                    if active {
-                        shape.fill(
-                            LinearGradient(
-                                colors: [
-                                    tint.opacity(0.92),
-                                    tint.opacity(0.72)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
+                if active {
+                    shape.fill(
+                        LinearGradient(
+                            colors: [
+                                tint.opacity(0.95),
+                                tint.opacity(0.76)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
                         )
-                    } else {
-                        shape.fill(
-                            LinearGradient(
-                                colors: [
-                                    Color.white.opacity(0.14),
-                                    Color.white.opacity(0.04)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
+                    )
+                } else {
+                    shape.fill(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(0.15),
+                                Color.white.opacity(0.06)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
                         )
-                    }
+                    )
                 }
             }
             .overlay {
-                // Signature Liquid Glass specular rim refraction
+                // Crisp Liquid Glass specular rim refraction (zero offscreen blur pass!)
                 shape.strokeBorder(
                     LinearGradient(
                         colors: active
-                            ? [Color.white.opacity(0.75), tint.opacity(0.35), Color.white.opacity(0.35)]
-                            : [Color.white.opacity(0.42), Color.white.opacity(0.08), Color.white.opacity(0.22)],
+                            ? [Color.white.opacity(0.80), tint.opacity(0.40), Color.white.opacity(0.35)]
+                            : [Color.white.opacity(0.38), Color.white.opacity(0.08), Color.white.opacity(0.20)],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    lineWidth: active ? 1.15 : 0.85
+                    lineWidth: active ? 1.1 : 0.8
                 )
             }
-            .shadow(
-                color: active ? tint.opacity(0.32) : Color.black.opacity(0.32),
-                radius: active ? 8 : 6,
-                x: 0,
-                y: 3
-            )
     }
 }
 
@@ -72,8 +65,8 @@ struct LiquidGlassPanelModifier: ViewModifier {
                     shape.fill(
                         LinearGradient(
                             colors: [
-                                Color.white.opacity(0.11),
-                                Color.black.opacity(0.38)
+                                Color.white.opacity(0.09),
+                                Color.black.opacity(0.35)
                             ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
@@ -85,17 +78,16 @@ struct LiquidGlassPanelModifier: ViewModifier {
                 shape.strokeBorder(
                     LinearGradient(
                         colors: [
-                            Color.white.opacity(0.44),
-                            Color.white.opacity(0.09),
+                            Color.white.opacity(0.42),
+                            Color.white.opacity(0.08),
                             Color.white.opacity(0.20)
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    lineWidth: 0.95
+                    lineWidth: 0.9
                 )
             }
-            .shadow(color: Color.black.opacity(0.48), radius: 16, x: 0, y: 8)
     }
 }
 

@@ -51,9 +51,9 @@ struct LUTStripView: View {
             }
             .padding(.horizontal, 14)
 
-            // 2. 12 Categorized Genre Tabs with LUT Counts
+            // 2. 12 Categorized Genre Tabs with LUT Counts (LazyHStack for 120Hz smooth scrolling)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
+                LazyHStack(spacing: 6) {
                     // Quick Search All 148+ LUTs button
                     Button {
                         showFullBrowser = true
@@ -97,10 +97,11 @@ struct LUTStripView: View {
                 }
                 .padding(.horizontal, 14)
             }
+            .frame(height: 28)
 
-            // 3. Filtered LUT Film Strip
+            // 3. Filtered LUT Film Strip (LazyHStack — only renders the ~5 visible cards on screen!)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 7) {
+                LazyHStack(spacing: 7) {
                     if camera.selectedGenre == .all {
                         Button {
                             showOnlineStore = true
@@ -181,6 +182,7 @@ struct LUTStripView: View {
                 }
                 .padding(.horizontal, 14)
             }
+            .frame(height: 50)
         }
         .fileImporter(
             isPresented: $isImportingCube,

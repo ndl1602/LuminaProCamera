@@ -1,77 +1,90 @@
 import CoreImage
-import MetalKit
+import Metal
+import QuartzCore
 import SwiftUI
+import UIKit
 
-/// Zero-copy GPU Metal viewfinder displaying 60fps 3D LUT graded frames.
+/// Direct `CAMetalLayer` background-queue renderer — does 100% of GPU CoreImage + Metal
+/// rendering off the main thread so SwiftUI touches & animations stay locked at 120Hz.
 struct MetalPreviewView: UIViewRepresentable {
     let camera: CameraManager
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator(pipeline: camera.pipeline)
+    func makeUIView(context: Context) -> MetalLayerContainerView {
+        let view = MetalLayerContainerView(pipeline: camera.pipeline)
+        camera.onFrameRendered = { [weak view] image in
+            view?.renderOnVideoQueue(image: image)
+        }
+        return view
     }
 
-    func makeUIView(context: Context) -> MTKView {
-        let mtkView = MTKView()
-        mtkView.device = camera.pipeline.device ?? MTLCreateSystemDefaultDevice()
-        mtkView.framebufferOnly = false
-        mtkView.enableSetNeedsDisplay = false
-        mtkView.isPaused = true
-        mtkView.backgroundColor = .black
-        mtkView.contentMode = .scaleAspectFill
-        mtkView.delegate = context.coordinator
+    func updateUIView(_ uiView: MetalLayerContainerView, context: Context) {}
+}
 
-        camera.onFrameRendered = { [weak mtkView, weak coordinator = context.coordinator] image in
-            coordinator?.latestImage = image
-            DispatchQueue.main.async {
-                mtkView?.draw()
-            }
-        }
-        return mtkView
+final class MetalLayerContainerView: UIView {
+    override class var layerClass: AnyClass {
+        CAMetalLayer.self
     }
 
-    func updateUIView(_ uiView: MTKView, context: Context) {}
+    private var metalLayer: CAMetalLayer {
+        // Guaranteed by layerClass
+        layer as! CAMetalLayer
+    }
 
-    final class Coordinator: NSObject, MTKViewDelegate {
-        private let ciContext: CIContext
-        private let commandQueue: MTLCommandQueue?
-        private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
-        private let lock = NSLock()
-        private var _latestImage: CIImage?
+    private let ciContext: CIContext
+    private let commandQueue: MTLCommandQueue?
+    private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+    private let sizeLock = NSLock()
+    private var cachedDrawableSize: CGSize = .zero
 
-        var latestImage: CIImage? {
-            get {
-                lock.lock()
-                defer { lock.unlock() }
-                return _latestImage
-            }
-            set {
-                lock.lock()
-                _latestImage = newValue
-                lock.unlock()
-            }
-        }
+    init(pipeline: ImagePipeline) {
+        self.ciContext = pipeline.ciContext
+        self.commandQueue = pipeline.device?.makeCommandQueue()
+        super.init(frame: .zero)
 
-        init(pipeline: ImagePipeline) {
-            self.ciContext = pipeline.ciContext
-            self.commandQueue = pipeline.device?.makeCommandQueue()
-        }
+        backgroundColor = .black
+        isOpaque = true
+        contentScaleFactor = min(UIScreen.main.scale, 2.0) // 2x Retina is crisp & 2.25x faster than 3x
 
-        func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
+        metalLayer.device = pipeline.device ?? MTLCreateSystemDefaultDevice()
+        metalLayer.pixelFormat = .bgra8Unorm
+        metalLayer.framebufferOnly = false
+        metalLayer.presentsWithTransaction = false
+        metalLayer.isOpaque = true
+        metalLayer.maximumDrawableCount = 3
+    }
 
-        func draw(in view: MTKView) {
-            guard let image = latestImage,
-                  let drawable = view.currentDrawable,
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let scale = contentScaleFactor
+        let newSize = CGSize(width: bounds.width * scale, height: bounds.height * scale)
+        guard newSize.width > 0, newSize.height > 0 else { return }
+        metalLayer.drawableSize = newSize
+        sizeLock.lock()
+        cachedDrawableSize = newSize
+        sizeLock.unlock()
+    }
+
+    /// Called directly on `videoQueue` — ZERO main-thread dispatch!
+    func renderOnVideoQueue(image: CIImage) {
+        sizeLock.lock()
+        let drawableSize = cachedDrawableSize
+        sizeLock.unlock()
+
+        guard drawableSize.width > 2, drawableSize.height > 2 else { return }
+        let imgExtent = image.extent
+        guard imgExtent.width > 0, imgExtent.height > 0 else { return }
+
+        autoreleasepool {
+            guard let drawable = metalLayer.nextDrawable(),
                   let commandBuffer = commandQueue?.makeCommandBuffer() else {
                 return
             }
 
-            let drawableSize = view.drawableSize
-            guard drawableSize.width > 0, drawableSize.height > 0 else { return }
-
-            let imgExtent = image.extent
-            guard imgExtent.width > 0, imgExtent.height > 0 else { return }
-
-            // Aspect-fill scaling to match viewfinder frame cleanly
             let scaleX = drawableSize.width / imgExtent.width
             let scaleY = drawableSize.height / imgExtent.height
             let scale = max(scaleX, scaleY)

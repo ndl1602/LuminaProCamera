@@ -4,6 +4,12 @@ import SwiftUI
 /// Camera-Control-inspired tactile dial for EV / ISO / Shutter / Kelvin WB / Manual Focus.
 struct ProDialControlView: View {
     @ObservedObject var camera: CameraManager
+    @ObservedObject private var telemetry: ProTelemetry
+
+    init(camera: CameraManager) {
+        self.camera = camera
+        self.telemetry = camera.proTelemetry
+    }
 
     private let shutterPresets: [Double] = [
         1.0 / 4000, 1.0 / 2000, 1.0 / 1000, 1.0 / 500, 1.0 / 250,
@@ -14,12 +20,12 @@ struct ProDialControlView: View {
         VStack(spacing: 8) {
             // Top Telemetry Row: Mini Histogram + Live ISO/SS + Peaking + Auto Reset
             HStack(spacing: 10) {
-                HistogramView(bins: camera.histogramBins)
+                HistogramView(bins: telemetry.histogramBins)
                     .frame(width: 78, height: 26)
 
                 HStack(spacing: 8) {
-                    Text("ISO \(camera.liveISO)")
-                    Text(camera.liveShutterLabel)
+                    Text("ISO \(telemetry.liveISO)")
+                    Text(telemetry.liveShutterLabel)
                 }
                 .font(.system(size: 10, weight: .semibold, design: .monospaced))
                 .foregroundStyle(.white.opacity(0.8))

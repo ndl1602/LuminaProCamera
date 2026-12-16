@@ -317,9 +317,9 @@ struct ContentView: View {
                         .allowsHitTesting(false)
                 }
 
-                // Horizon Level (Pro Mode)
+                // Horizon Level (Pro Mode — isolated telemetry observer)
                 if camera.isProMode {
-                    HorizonLevelOverlay(rollDegrees: camera.rollAngleDegrees)
+                    HorizonLevelOverlay(telemetry: camera.proTelemetry)
                         .allowsHitTesting(false)
                 }
 
@@ -832,9 +832,9 @@ struct CompositionGridOverlay: View {
 }
 
 struct HorizonLevelOverlay: View {
-    let rollDegrees: Double
+    @ObservedObject var telemetry: ProTelemetry
 
-    private var isLevel: Bool { abs(rollDegrees) < 1.2 }
+    private var isLevel: Bool { abs(telemetry.rollAngleDegrees) < 1.2 }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -848,7 +848,7 @@ struct HorizonLevelOverlay: View {
                 .fill(isLevel ? Color(hex: "#FFD60A") : Color.white.opacity(0.65))
                 .frame(width: 28, height: 1.5)
         }
-        .rotationEffect(.degrees(-rollDegrees))
-        .animation(.linear(duration: 0.06), value: rollDegrees)
+        .rotationEffect(.degrees(-telemetry.rollAngleDegrees))
+        .animation(.linear(duration: 0.06), value: telemetry.rollAngleDegrees)
     }
 }
