@@ -72,6 +72,21 @@ struct ProDialControlView: View {
                         .background(isCurrentAuto ? Color.yellow : Color.yellow.opacity(0.16))
                         .clipShape(Capsule())
                 }
+
+                Button {
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        camera.isProMode = false
+                        camera.savePreferences()
+                    }
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9.5, weight: .black))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .frame(width: 22, height: 22)
+                        .background(Color.white.opacity(0.14))
+                        .clipShape(Circle())
+                }
             }
 
             // Parameter Selector Pills (EV, ISO, SS, WB, MF)

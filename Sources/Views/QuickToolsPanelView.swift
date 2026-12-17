@@ -1,24 +1,29 @@
 import SwiftUI
 
-/// Compact Floating Liquid Glass Quick-Tools Panel for v3.0 Flagship controls:
-/// Timer (Off / 3s / 10s), 90s Film Date Stamp, 4K Cinematic Stabilization,
-/// Continuous Torch, Hardware Volume Shutter, and Front Selfie Mirror.
+/// Compact Floating Quick-Tools Panel (ZERO nested `.glassEffect()` for instant 120Hz open/close!)
+/// Includes explicit `×` Close button + dedicated Settings button (`Cài đặt`).
 struct QuickToolsPanelView: View {
     @ObservedObject var camera: CameraManager
+    var onOpenSettings: () -> Void
+    var onClose: () -> Void
 
     private let goldTint = Color(hex: "#FFD60A")
 
     var body: some View {
         VStack(spacing: 10) {
-            HStack {
-                Text("CÔNG CỤ NHANH")
+            // Header with AI Toggle, Settings Shortcut & Explicit Close (X) Button
+            HStack(spacing: 8) {
+                Text("CÔNG CỤ")
                     .font(.system(size: 10, weight: .black, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.7))
+                    .foregroundStyle(.white.opacity(0.75))
+
                 Spacer()
+
                 Button {
                     camera.aiDirector.isEnabled.toggle()
                     if !camera.aiDirector.isEnabled { camera.aiDirector.reset() }
-                    camera.showToast(camera.aiDirector.isEnabled ? "Trợ lý AI gợi ý LUT & Bố cục: BẬT" : "Trợ lý AI: TẮT")
+                    camera.savePreferences()
+                    camera.showToast(camera.aiDirector.isEnabled ? "Trợ lý AI: BẬT" : "Trợ lý AI: TẮT")
                 } label: {
                     HStack(spacing: 3) {
                         Image(systemName: "sparkles")
@@ -26,15 +31,40 @@ struct QuickToolsPanelView: View {
                         Text(camera.aiDirector.isEnabled ? "AI: BẬT" : "AI: Tắt")
                             .font(.system(size: 9.5, weight: .black, design: .rounded))
                     }
-                    .foregroundStyle(camera.aiDirector.isEnabled ? .black : .white.opacity(0.75))
+                    .foregroundStyle(camera.aiDirector.isEnabled ? .black : .white.opacity(0.8))
                     .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .liquidGlass(active: camera.aiDirector.isEnabled, tint: Color(hex: "#32ADE6"))
+                    .frame(height: 24)
+                    .fastGlassCard(active: camera.aiDirector.isEnabled, tint: Color(hex: "#32ADE6"), cornerRadius: 999)
+                }
+
+                Button {
+                    onClose()
+                    onOpenSettings()
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "gearshape.fill")
+                            .font(.system(size: 9.5, weight: .bold))
+                        Text("Cài đặt")
+                            .font(.system(size: 9.5, weight: .black, design: .rounded))
+                    }
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 9)
+                    .frame(height: 24)
+                    .fastGlassCard(active: true, tint: goldTint, cornerRadius: 999)
+                }
+
+                Button {
+                    onClose()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .black))
+                        .foregroundStyle(.white.opacity(0.88))
+                        .frame(width: 24, height: 24)
+                        .fastGlassCard(active: false, tint: .white, cornerRadius: 999)
                 }
             }
 
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                // 1. Timer (Off / 3s / 10s)
                 toolTile(
                     icon: "timer",
                     title: "Hẹn giờ",
@@ -49,7 +79,6 @@ struct QuickToolsPanelView: View {
                     }
                 }
 
-                // 2. 90s Glowing Film Date Stamp
                 toolTile(
                     icon: "calendar.badge.clock",
                     title: "Date 90s",
@@ -58,21 +87,20 @@ struct QuickToolsPanelView: View {
                     tint: .orange
                 ) {
                     camera.filmDateStampEnabled.toggle()
-                    camera.showToast(camera.filmDateStampEnabled ? "Dấu ngày phim 90s ('26): BẬT" : "Dấu ngày phim 90s: TẮT")
+                    camera.savePreferences()
+                    camera.showToast(camera.filmDateStampEnabled ? "Dấu ngày phim 90s: BẬT" : "Dấu ngày phim 90s: TẮT")
                 }
 
-                // 3. 4K Cinematic Stabilization (OIS)
                 toolTile(
                     icon: "hand.raised.fingers.spread.fill",
                     title: "Chống rung",
-                    value: camera.stabilizationEnabled ? "Cinema" : "Tắt",
+                    value: camera.stabilizationEnabled ? "OIS" : "Tắt",
                     active: camera.stabilizationEnabled,
                     tint: Color(hex: "#32ADE6")
                 ) {
                     camera.toggleStabilization()
                 }
 
-                // 4. Continuous Torch (Video Flashlight)
                 toolTile(
                     icon: camera.isTorchOn ? "flashlight.on.fill" : "flashlight.off.fill",
                     title: "Đèn quay",
@@ -83,7 +111,6 @@ struct QuickToolsPanelView: View {
                     camera.toggleTorch()
                 }
 
-                // 5. Physical Volume Button Shutter
                 toolTile(
                     icon: "speaker.wave.2.fill",
                     title: "Nút Vol",
@@ -92,10 +119,10 @@ struct QuickToolsPanelView: View {
                     tint: .green
                 ) {
                     camera.volumeShutterEnabled.toggle()
-                    camera.showToast(camera.volumeShutterEnabled ? "Bấm nút Âm lượng để chụp: BẬT" : "Nút Âm lượng chụp: TẮT")
+                    camera.savePreferences()
+                    camera.showToast(camera.volumeShutterEnabled ? "Bấm nút Âm lượng để chụp: BẬT" : "Nút Âm lượng: TẮT")
                 }
 
-                // 6. Front Camera Selfie Mirror
                 toolTile(
                     icon: "arrow.left.and.right.righttriangle.left.righttriangle.right.fill",
                     title: "Lật Selfie",
@@ -126,18 +153,19 @@ struct QuickToolsPanelView: View {
         } label: {
             VStack(spacing: 3) {
                 Image(systemName: icon)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(active ? .black : .white.opacity(0.85))
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(active ? .black : .white.opacity(0.88))
                 Text(title)
                     .font(.system(size: 10, weight: .bold))
                     .foregroundStyle(active ? .black : .white)
                 Text(value)
                     .font(.system(size: 8.5, weight: .heavy, design: .monospaced))
-                    .foregroundStyle(active ? .black.opacity(0.72) : .white.opacity(0.55))
+                    .foregroundStyle(active ? .black.opacity(0.72) : .white.opacity(0.58))
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 54)
-            .liquidGlass(active: active, tint: tint, cornerRadius: 13)
+            .frame(height: 52)
+            // Zero nested .glassEffect() -> instant 120Hz animation!
+            .fastGlassCard(active: active, tint: tint, cornerRadius: 13)
         }
     }
 }

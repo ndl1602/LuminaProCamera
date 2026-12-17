@@ -15,6 +15,12 @@ final class CubeLUTParser {
 
     private init() {}
 
+    func clearCache() {
+        lock.lock()
+        cache.removeAll()
+        lock.unlock()
+    }
+
     func loadLUT(from url: URL) -> ParsedLUT? {
         let key = url.path
         lock.lock()

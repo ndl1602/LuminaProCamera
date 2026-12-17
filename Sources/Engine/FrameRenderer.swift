@@ -167,7 +167,10 @@ enum FrameRenderer {
                 let dateAttrs: [NSAttributedString.Key: Any] = [.font: subFont, .foregroundColor: secondaryText]
 
                 let exifSize = (exifLine as NSString).size(withAttributes: exifAttrs)
-                let dateLine = "\(exif.dateString)  •  © Nguyễn Đức Lương"
+                let customAuthor = (UserDefaults.standard.string(forKey: "NDLProCam.CustomAuthorName") ?? "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let authorLabel = customAuthor.isEmpty ? "Nguyễn Đức Lương" : customAuthor
+                let dateLine = "\(exif.dateString)  •  © \(authorLabel)"
                 let dateSize = (dateLine as NSString).size(withAttributes: dateAttrs)
 
                 let rightEdge = canvasSize.width - sidePad

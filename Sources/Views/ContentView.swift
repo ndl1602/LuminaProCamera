@@ -6,6 +6,7 @@ struct ContentView: View {
 
     @State private var showTonePad = false
     @State private var showQuickTools = false
+    @State private var showSettings = false
     @State private var showPoseSheet = false
     @State private var activePose: PoseGuideItem?
     @State private var showApertureBar = false
@@ -17,6 +18,18 @@ struct ContentView: View {
     @State private var pinchStartDisplayZoom: Double?
     @State private var evDragStartBias: Double?
     @State private var showEVHud = false
+
+    private var anyModalSheetOpen: Bool {
+        showPoseSheet || showSettings || showRecipes || showLogPicker || showLastPhotoSheet
+    }
+
+    private func dismissFloatingPanels() {
+        withAnimation(.easeOut(duration: 0.16)) {
+            showQuickTools = false
+            showTonePad = false
+            showApertureBar = false
+        }
+    }
 
     private let goldTint = Color(hex: "#FFD60A")
     private let cyanTint = Color(hex: "#32ADE6")
@@ -98,6 +111,12 @@ struct ContentView: View {
         }
         .onAppear { camera.start() }
         .onDisappear { camera.stop() }
+        .onChange(of: anyModalSheetOpen) { _, isOpen in
+            camera.aiDirector.isPausedForModal = isOpen
+        }
+        .sheet(isPresented: $showSettings) {
+            AppSettingsView(camera: camera)
+        }
         .sheet(isPresented: $showRecipes) {
             RecipesSheetView(camera: camera, library: camera.lutLibrary)
                 .presentationDetents([.medium, .large])
@@ -224,12 +243,15 @@ struct ContentView: View {
                     .liquidGlass(active: camera.gridStyle != .off, tint: goldTint)
             }
 
-            // Quick Tools (Timer, 90s Date Stamp, 4K OIS, Torch, Volume Shutter, Mirror)
+            // Quick Tools (Timer, 90s Date Stamp, 4K OIS, Torch, Volume Shutter, Mirror, Settings)
             let toolsBadgeActive = showQuickTools || camera.timerMode != .off || camera.filmDateStampEnabled || camera.isTorchOn
             Button {
-                withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                withAnimation(.easeOut(duration: 0.16)) {
                     showQuickTools.toggle()
-                    if showQuickTools { showTonePad = false }
+                    if showQuickTools {
+                        showTonePad = false
+                        showApertureBar = false
+                    }
                 }
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
             } label: {
@@ -305,6 +327,11 @@ struct ContentView: View {
                     .shadow(color: .black.opacity(0.55), radius: 18, x: 0, y: 8)
                     .contentShape(Rectangle())
                     .onTapGesture { location in
+                        // Tap outside on viewfinder immediately dismisses any open floating panel!
+                        if showQuickTools || showTonePad || showApertureBar {
+                            dismissFloatingPanels()
+                            return
+                        }
                         let nx = max(0, min(1, location.x / max(frameSize.width, 1)))
                         let ny = max(0, min(1, location.y / max(frameSize.height, 1)))
                         camera.focusAt(normalizedPoint: CGPoint(x: ny, y: 1.0 - nx), lockAEAF: false)
@@ -525,11 +552,10 @@ struct ContentView: View {
                         .liquidGlassPanel(cornerRadius: 14)
                         .padding(.horizontal, 10)
                     } else {
-                        // Isolated Live AI Scene + LUT Advisor HUD (zero main-view re-render overhead!)
+                        // Isolated Live AI Scene + Multi-LUT Advisor HUD (zero main-view re-render overhead!)
                         AIDirectorBannerView(
                             aiDirector: camera.aiDirector,
-                            camera: camera,
-                            onOpenPoseCoach: { showPoseSheet = true }
+                            camera: camera
                         )
                         .padding(.horizontal, 10)
                     }
@@ -550,15 +576,26 @@ struct ContentView: View {
                     Spacer()
 
                     if showQuickTools {
-                        QuickToolsPanelView(camera: camera)
-                            .padding(.horizontal, 10)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                        QuickToolsPanelView(
+                            camera: camera,
+                            onOpenSettings: { showSettings = true },
+                            onClose: {
+                                withAnimation(.easeOut(duration: 0.16)) { showQuickTools = false }
+                            }
+                        )
+                        .padding(.horizontal, 10)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
                     }
 
                     if showTonePad {
-                        ToneColorPadView(camera: camera)
-                            .padding(.horizontal, 10)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                        ToneColorPadView(
+                            camera: camera,
+                            onClose: {
+                                withAnimation(.easeOut(duration: 0.16)) { showTonePad = false }
+                            }
+                        )
+                        .padding(.horizontal, 10)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
                     }
 
                     // Portrait Bokeh Liquid Glass Controls (4 Lens Characters + Simulated f/1.2 - f/8.0)
@@ -578,12 +615,23 @@ struct ContentView: View {
                                     Text("f/8.0")
                                         .font(.system(size: 9.5, weight: .bold, design: .monospaced))
                                         .foregroundStyle(.white.opacity(0.75))
+                                    Button {
+                                        withAnimation(.easeOut(duration: 0.16)) { showApertureBar = false }
+                                    } label: {
+                                        Image(systemName: "xmark")
+                                            .font(.system(size: 9, weight: .black))
+                                            .foregroundStyle(.white.opacity(0.85))
+                                            .frame(width: 20, height: 20)
+                                            .background(Color.white.opacity(0.14))
+                                            .clipShape(Circle())
+                                    }
+                                    .buttonStyle(.plain)
                                 }
-                                .padding(.horizontal, 13)
+                                .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
                                 .liquidGlassPanel(cornerRadius: 999)
-                                .padding(.horizontal, 16)
-                                .transition(.scale.combined(with: .opacity))
+                                .padding(.horizontal, 14)
+                                .transition(.opacity)
                             }
 
                             HStack(spacing: 8) {
@@ -604,8 +652,12 @@ struct ContentView: View {
                                 }
 
                                 Button {
-                                    withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
+                                    withAnimation(.easeOut(duration: 0.16)) {
                                         showApertureBar.toggle()
+                                        if showApertureBar {
+                                            showQuickTools = false
+                                            showTonePad = false
+                                        }
                                     }
                                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                                 } label: {
@@ -645,23 +697,40 @@ struct ContentView: View {
 
                         Spacer()
 
-                        // AI Pose Coach Quick Toggle
-                        Button {
-                            showPoseSheet = true
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: activePose != nil ? "figure.stand.line.dotted.figure.stand" : "figure.stand")
-                                    .font(.system(size: 10, weight: .bold))
-                                Text(activePose != nil ? "Đang dẫn dáng" : "Gợi ý dáng")
-                                    .font(.system(size: 9, weight: .black, design: .rounded))
+                        // AI Pose Coach Quick Toggle + Instant Off (X) when active
+                        HStack(spacing: 5) {
+                            if activePose != nil {
+                                Button {
+                                    withAnimation(.easeOut(duration: 0.16)) { activePose = nil }
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 9, weight: .black))
+                                        .foregroundStyle(.white)
+                                        .frame(width: 25, height: 25)
+                                        .liquidGlass()
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .foregroundStyle(activePose != nil ? .black : .white.opacity(0.92))
-                            .padding(.horizontal, 9)
-                            .frame(height: 25)
-                            .liquidGlass(active: activePose != nil, tint: goldTint)
+
+                            Button {
+                                dismissFloatingPanels()
+                                showPoseSheet = true
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: activePose != nil ? "figure.stand.line.dotted.figure.stand" : "figure.stand")
+                                        .font(.system(size: 10, weight: .bold))
+                                    Text(activePose != nil ? "Đổi dáng" : "Gợi ý dáng")
+                                        .font(.system(size: 9, weight: .black, design: .rounded))
+                                }
+                                .foregroundStyle(activePose != nil ? .black : .white.opacity(0.92))
+                                .padding(.horizontal, 9)
+                                .frame(height: 25)
+                                .liquidGlass(active: activePose != nil, tint: goldTint)
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
                     .padding(.horizontal, 10)
 
@@ -750,9 +819,12 @@ struct ContentView: View {
 
                     let toneActive = showTonePad || !camera.toneStyle.isNeutral || !camera.filmLook.isNeutral
                     Button {
-                        withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                        withAnimation(.easeOut(duration: 0.16)) {
                             showTonePad.toggle()
-                            if showTonePad { showQuickTools = false }
+                            if showTonePad {
+                                showQuickTools = false
+                                showApertureBar = false
+                            }
                         }
                     } label: {
                         Image(systemName: "slider.horizontal.below.square.and.square.filled")

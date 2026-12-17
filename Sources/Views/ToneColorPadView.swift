@@ -4,6 +4,7 @@ import SwiftUI
 /// combined with Optical Film Look sliders (Grain, Halation Bloom, Vignette).
 struct ToneColorPadView: View {
     @ObservedObject var camera: CameraManager
+    var onClose: () -> Void
     @State private var selectedTab: Int = 0 // 0 = Tone Pad, 1 = Film Look
 
     var body: some View {
@@ -36,6 +37,17 @@ struct ToneColorPadView: View {
                         .padding(.vertical, 5)
                         .background(Color.white.opacity(0.12))
                         .clipShape(Capsule())
+                }
+
+                Button {
+                    onClose()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .black))
+                        .foregroundStyle(.white.opacity(0.88))
+                        .frame(width: 24, height: 24)
+                        .background(Color.white.opacity(0.14))
+                        .clipShape(Circle())
                 }
             }
 

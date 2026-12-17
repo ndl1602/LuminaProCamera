@@ -157,6 +157,7 @@ final class CameraManager: NSObject, ObservableObject {
 
     override init() {
         super.init()
+        loadPreferences()
         // Default to Fuji Classic Chrome (or Fuji Reala Ace) on first launch
         if let classic = lutLibrary.presets.first(where: { $0.id == "fuji_classic_chrome" }) {
             self.selectedLUT = classic
@@ -164,6 +165,125 @@ final class CameraManager: NSObject, ObservableObject {
             self.renderLUT = self.activeParsedLUT
         }
         syncRenderState()
+    }
+
+    // MARK: - Persistent App Preferences (UserDefaults)
+
+    private enum PrefKey {
+        static let captureQuality = "NDLProCam.captureQuality"
+        static let aspectRatio = "NDLProCam.aspectRatio"
+        static let gridStyle = "NDLProCam.gridStyle"
+        static let frameStyle = "NDLProCam.frameStyle"
+        static let filmDateStamp = "NDLProCam.filmDateStamp"
+        static let videoResolution = "NDLProCam.videoResolution"
+        static let videoFPS = "NDLProCam.videoFPS"
+        static let stabilization = "NDLProCam.stabilization"
+        static let logViewLUT = "NDLProCam.logViewLUT"
+        static let aiEnabled = "NDLProCam.aiEnabled"
+        static let portraitLens = "NDLProCam.portraitLens"
+        static let portraitAperture = "NDLProCam.portraitAperture"
+        static let volumeShutter = "NDLProCam.volumeShutter"
+        static let mirrorFront = "NDLProCam.mirrorFront"
+        static let isProMode = "NDLProCam.isProMode"
+        static let zebraStripes = "NDLProCam.zebraStripes"
+    }
+
+    func savePreferences() {
+        let d = UserDefaults.standard
+        d.set(captureQuality.rawValue, forKey: PrefKey.captureQuality)
+        d.set(aspectRatio.rawValue, forKey: PrefKey.aspectRatio)
+        d.set(gridStyle.rawValue, forKey: PrefKey.gridStyle)
+        d.set(frameStyle.rawValue, forKey: PrefKey.frameStyle)
+        d.set(filmDateStampEnabled, forKey: PrefKey.filmDateStamp)
+        d.set(videoResolution.rawValue, forKey: PrefKey.videoResolution)
+        d.set(videoFPS.rawValue, forKey: PrefKey.videoFPS)
+        d.set(stabilizationEnabled, forKey: PrefKey.stabilization)
+        d.set(logViewLUTEnabled, forKey: PrefKey.logViewLUT)
+        d.set(aiDirector.isEnabled, forKey: PrefKey.aiEnabled)
+        d.set(portraitLensStyle.rawValue, forKey: PrefKey.portraitLens)
+        d.set(portraitAperture, forKey: PrefKey.portraitAperture)
+        d.set(volumeShutterEnabled, forKey: PrefKey.volumeShutter)
+        d.set(mirrorFrontCamera, forKey: PrefKey.mirrorFront)
+        d.set(isProMode, forKey: PrefKey.isProMode)
+        d.set(zebraStripesEnabled, forKey: PrefKey.zebraStripes)
+    }
+
+    func loadPreferences() {
+        let d = UserDefaults.standard
+        if let raw = d.string(forKey: PrefKey.captureQuality), let val = CaptureQuality(rawValue: raw) {
+            captureQuality = val
+        }
+        if let raw = d.string(forKey: PrefKey.aspectRatio), let val = AspectRatioOption(rawValue: raw) {
+            aspectRatio = val
+        }
+        if let raw = d.string(forKey: PrefKey.gridStyle), let val = GridStyle(rawValue: raw) {
+            gridStyle = val
+        }
+        if let raw = d.string(forKey: PrefKey.frameStyle), let val = FrameStyle(rawValue: raw) {
+            frameStyle = val
+        }
+        if d.object(forKey: PrefKey.filmDateStamp) != nil {
+            filmDateStampEnabled = d.bool(forKey: PrefKey.filmDateStamp)
+        }
+        if let raw = d.string(forKey: PrefKey.videoResolution), let val = VideoResolution(rawValue: raw) {
+            videoResolution = val
+        }
+        let fpsRaw = d.integer(forKey: PrefKey.videoFPS)
+        if fpsRaw != 0, let val = VideoFrameRate(rawValue: fpsRaw) {
+            videoFPS = val
+        }
+        if d.object(forKey: PrefKey.stabilization) != nil {
+            stabilizationEnabled = d.bool(forKey: PrefKey.stabilization)
+        }
+        if d.object(forKey: PrefKey.logViewLUT) != nil {
+            logViewLUTEnabled = d.bool(forKey: PrefKey.logViewLUT)
+        }
+        if d.object(forKey: PrefKey.aiEnabled) != nil {
+            aiDirector.isEnabled = d.bool(forKey: PrefKey.aiEnabled)
+        }
+        if let raw = d.string(forKey: PrefKey.portraitLens), let val = PortraitLensStyle(rawValue: raw) {
+            portraitLensStyle = val
+        }
+        if d.object(forKey: PrefKey.portraitAperture) != nil {
+            let ap = d.double(forKey: PrefKey.portraitAperture)
+            portraitAperture = max(1.2, min(8.0, ap))
+        }
+        if d.object(forKey: PrefKey.volumeShutter) != nil {
+            volumeShutterEnabled = d.bool(forKey: PrefKey.volumeShutter)
+        }
+        if d.object(forKey: PrefKey.mirrorFront) != nil {
+            mirrorFrontCamera = d.bool(forKey: PrefKey.mirrorFront)
+        }
+        if d.object(forKey: PrefKey.isProMode) != nil {
+            isProMode = d.bool(forKey: PrefKey.isProMode)
+        }
+        if d.object(forKey: PrefKey.zebraStripes) != nil {
+            zebraStripesEnabled = d.bool(forKey: PrefKey.zebraStripes)
+        }
+    }
+
+    func resetAllSettingsToDefaults() {
+        captureQuality = .heif48
+        aspectRatio = .ratio4x3
+        gridStyle = .thirds
+        frameStyle = .none
+        filmDateStampEnabled = false
+        videoResolution = .uhd4K
+        videoFPS = .fps30
+        stabilizationEnabled = true
+        logViewLUTEnabled = true
+        aiDirector.isEnabled = true
+        portraitLensStyle = .noctilux
+        portraitAperture = 1.8
+        volumeShutterEnabled = true
+        mirrorFrontCamera = true
+        isProMode = false
+        zebraStripesEnabled = false
+        toneStyle.reset()
+        filmLook = FilmLook()
+        setEVBias(0.0)
+        syncRenderState()
+        savePreferences()
     }
 
     // MARK: - Lifecycle
