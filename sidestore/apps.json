@@ -17,6 +17,15 @@
       "category": "photo-video",
       "versions": [
         {
+          "version": "3.3.0",
+          "buildVersion": "13",
+          "date": "2026-12-17T14:14:03Z",
+          "localizedDescription": "Merge branch 'main' of https://github.com/ndl1602/LuminaProCamera",
+          "downloadURL": "https://github.com/ndl1602/LuminaProCamera/releases/download/v3.3.0/NDLProCam.ipa",
+          "size": 6207616,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "3.2.0",
           "buildVersion": "12",
           "date": "2026-12-17T14:04:54Z",
