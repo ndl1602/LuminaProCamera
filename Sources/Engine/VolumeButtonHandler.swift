@@ -1,80 +1,63 @@
-import AVFoundation
-import MediaPlayer
+import AVKit
+import SwiftUI
 import UIKit
 
-/// Enables hardware Volume Up / Volume Down buttons as a real physical camera shutter
-/// without interrupting background music or showing the system volume HUD.
-final class VolumeButtonHandler {
-    var isEnabled = true
-    var onShutterPressed: (() -> Void)?
+/// Official Apple iOS 17.2+ hardware Volume Button shutter using `AVCaptureEventInteraction`.
+/// - ZERO `AVAudioSession` KVO hacks!
+/// - NEVER triggers false shutter/recording when switching PHOTO / CHÂN DUNG / VIDEO!
+/// - ONLY fires when the user physically presses Volume Up or Volume Down.
+struct HardwareShutterCaptureView: UIViewRepresentable {
+    var isEnabled: Bool
+    var onShutterPressed: () -> Void
 
-    private var volumeObservation: NSKeyValueObservation?
-    private var hiddenVolumeView: MPVolumeView?
-    private var lastTriggerTime: CFTimeInterval = 0
-    private var isResettingVolume = false
-    private var savedVolume: Float = 0.5
+    func makeCoordinator() -> Coordinator {
+        Coordinator(isEnabled: isEnabled, onShutterPressed: onShutterPressed)
+    }
 
-    func start() {
-        guard volumeObservation == nil else { return }
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView(frame: .zero)
+        view.backgroundColor = .clear
+        view.isUserInteractionEnabled = false
 
-        let audioSession = AVAudioSession.sharedInstance()
-        do {
-            try audioSession.setCategory(.playAndRecord, mode: .default, options: [.mixWithOthers, .defaultToSpeaker, .allowBluetooth])
-            try audioSession.setActive(true)
-        } catch {}
-
-        savedVolume = min(max(audioSession.outputVolume, 0.15), 0.85)
-
-        // Attach an offscreen MPVolumeView so the system volume HUD stays hidden
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            let volView = MPVolumeView(frame: CGRect(x: -2000, y: -2000, width: 1, height: 1))
-            volView.alpha = 0.01
-            if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-               let window = windowScene.windows.first {
-                window.addSubview(volView)
+        if #available(iOS 17.2, *) {
+            let interaction = AVCaptureEventInteraction { event in
+                if event.phase == .ended {
+                    context.coordinator.handlePhysicalPress()
+                }
             }
-            self.hiddenVolumeView = volView
+            interaction.isEnabled = isEnabled
+            view.addInteraction(interaction)
+            context.coordinator.interaction = interaction
+        }
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.isEnabled = isEnabled
+        context.coordinator.onShutterPressed = onShutterPressed
+        if #available(iOS 17.2, *), let interaction = context.coordinator.interaction as? AVCaptureEventInteraction {
+            interaction.isEnabled = isEnabled
+        }
+    }
+
+    final class Coordinator {
+        var isEnabled: Bool
+        var onShutterPressed: () -> Void
+        var interaction: AnyObject?
+        private var lastTrigger: CFTimeInterval = 0
+
+        init(isEnabled: Bool, onShutterPressed: @escaping () -> Void) {
+            self.isEnabled = isEnabled
+            self.onShutterPressed = onShutterPressed
         }
 
-        volumeObservation = audioSession.observe(\.outputVolume, options: [.new, .old]) { [weak self] _, change in
-            guard let self, self.isEnabled, !self.isResettingVolume else { return }
-            guard let newVal = change.newValue, let oldVal = change.oldValue, abs(newVal - oldVal) > 0.001 else {
-                return
-            }
-
+        func handlePhysicalPress() {
+            guard isEnabled else { return }
             let now = CACurrentMediaTime()
-            guard (now - self.lastTriggerTime) > 0.35 else { return }
-            self.lastTriggerTime = now
-
-            // Keep volume off 0.0 / 1.0 limits so consecutive presses always register
-            let restoreTarget = min(max(oldVal, 0.15), 0.85)
-            self.restoreVolumeSilently(to: restoreTarget)
-
+            guard (now - lastTrigger) > 0.30 else { return }
+            lastTrigger = now
             DispatchQueue.main.async {
-                self.onShutterPressed?()
-            }
-        }
-    }
-
-    func stop() {
-        volumeObservation?.invalidate()
-        volumeObservation = nil
-        DispatchQueue.main.async { [weak self] in
-            self?.hiddenVolumeView?.removeFromSuperview()
-            self?.hiddenVolumeView = nil
-        }
-    }
-
-    private func restoreVolumeSilently(to value: Float) {
-        DispatchQueue.main.async { [weak self] in
-            guard let self, let slider = self.hiddenVolumeView?.subviews.compactMap({ $0 as? UISlider }).first else {
-                return
-            }
-            self.isResettingVolume = true
-            slider.value = value
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-                self.isResettingVolume = false
+                self.onShutterPressed()
             }
         }
     }

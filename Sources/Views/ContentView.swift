@@ -26,6 +26,13 @@ struct ContentView: View {
             let screenW = rootGeo.size.width
 
             ZStack {
+                // Official iOS 17.2+ Physical Volume Button Shutter (zero false triggers on mode switch!)
+                HardwareShutterCaptureView(isEnabled: camera.volumeShutterEnabled) {
+                    camera.triggerCapture()
+                }
+                .frame(width: 1, height: 1)
+                .allowsHitTesting(false)
+
                 // Deep Obsidian + Ambient Liquid Glass Refraction Backdrop
                 ZStack {
                     Color(hex: "#06070A")

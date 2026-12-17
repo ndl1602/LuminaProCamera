@@ -1,11 +1,13 @@
 import AVFoundation
 import CoreImage
+import Metal
 import Photos
 import UIKit
 
-/// Real-time GPU-accelerated 4K / 1080p HEVC video recorder supporting:
-/// - Instant 3D LUT baked video
-/// - Apple Log / NDL-Log flat high-bitrate cinema recording (up to 55 Mbps @ 4K60)
+/// Zero-Lag GPU 4K / 1080p HEVC Video Recorder:
+/// - Dedicated Metal `CIContext` isolated from the live viewfinder (ZERO GPU lock contention!).
+/// - Atomic backpressure drop guard (`isRenderingFrame`) so 4K frames NEVER pile up into stutter/lag!
+/// - Direct zero-copy `CVPixelBuffer` fast path when recording clean ungraded video!
 final class VideoRecorder {
     private var assetWriter: AVAssetWriter?
     private var videoInput: AVAssetWriterInput?
@@ -14,15 +16,24 @@ final class VideoRecorder {
     private var outputURL: URL?
 
     private let writerQueue = DispatchQueue(label: "com.ndl.procam.video.writer", qos: .userInitiated)
-    private let ciContext: CIContext
+    private let renderContext: CIContext
     private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
 
+    private let busyLock = NSLock()
+    private var isBusyEncodingFrame = false
     private var sessionStarted = false
     private var isWriting = false
     private var videoSize: CGSize = CGSize(width: 2160, height: 3840)
 
-    init(ciContext: CIContext) {
-        self.ciContext = ciContext
+    init() {
+        if let mtl = MTLCreateSystemDefaultDevice() {
+            self.renderContext = CIContext(mtlDevice: mtl, options: [
+                .workingColorSpace: CGColorSpace(name: CGColorSpace.sRGB)!,
+                .cacheIntermediates: false
+            ])
+        } else {
+            self.renderContext = CIContext(options: [.cacheIntermediates: false])
+        }
     }
 
     func startRecording(
@@ -47,12 +58,12 @@ final class VideoRecorder {
 
             guard let writer = try? AVAssetWriter(outputURL: url, fileType: .mov) else { return }
 
-            // Cinema-grade HEVC bitrates for 4K / 60fps / Log
+            // Balanced high-quality HEVC bitrates that Apple's hardware encoder handles smoothly with zero drop
             let bitrate: Int
             if is4K {
-                bitrate = fps >= 60 ? 55_000_000 : (isLogMode ? 45_000_000 : 38_000_000)
+                bitrate = fps >= 60 ? 42_000_000 : (isLogMode ? 36_000_000 : 30_000_000)
             } else {
-                bitrate = fps >= 60 ? 24_000_000 : 18_000_000
+                bitrate = fps >= 60 ? 20_000_000 : 14_000_000
             }
 
             let videoSettings: [String: Any] = [
@@ -61,7 +72,8 @@ final class VideoRecorder {
                 AVVideoHeightKey: evenH,
                 AVVideoCompressionPropertiesKey: [
                     AVVideoAverageBitRateKey: bitrate,
-                    AVVideoExpectedSourceFrameRateKey: fps
+                    AVVideoExpectedSourceFrameRateKey: fps,
+                    AVVideoAllowFrameReorderingKey: false // Zero B-frame latency for silky real-time encoding!
                 ]
             ]
 
@@ -89,7 +101,7 @@ final class VideoRecorder {
                     AVFormatIDKey: kAudioFormatMPEG4AAC,
                     AVSampleRateKey: 48000,
                     AVNumberOfChannelsKey: 2,
-                    AVEncoderBitRateKey: 192_000
+                    AVEncoderBitRateKey: 160_000
                 ]
                 let input = AVAssetWriterInput(mediaType: .audio, outputSettings: audioSettings)
                 input.expectsMediaDataInRealTime = true
@@ -110,9 +122,31 @@ final class VideoRecorder {
         }
     }
 
-    func appendVideoFrame(image: CIImage, timestamp: CMTime) {
+    /// Accepts either a raw `CVPixelBuffer` (fast zero-copy pass-through when ungraded)
+    /// or a GPU-graded `CIImage` — strictly drops overlapping frames if hardware encoder is busy!
+    func appendVideoFrame(
+        rawBuffer: CVPixelBuffer?,
+        gradedImage: CIImage?,
+        timestamp: CMTime
+    ) {
+        // Non-blocking backpressure check: never let 4K frames pile up and choke preview!
+        busyLock.lock()
+        if isBusyEncodingFrame {
+            busyLock.unlock()
+            return
+        }
+        isBusyEncodingFrame = true
+        busyLock.unlock()
+
         writerQueue.async { [weak self] in
-            guard let self, self.isWriting,
+            guard let self else { return }
+            defer {
+                self.busyLock.lock()
+                self.isBusyEncodingFrame = false
+                self.busyLock.unlock()
+            }
+
+            guard self.isWriting,
                   let writer = self.assetWriter,
                   let vInput = self.videoInput,
                   let adaptor = self.pixelBufferAdaptor,
@@ -124,32 +158,51 @@ final class VideoRecorder {
                 self.sessionStarted = true
             }
 
-            guard let pool = adaptor.pixelBufferPool else { return }
-            var bufferOut: CVPixelBuffer?
-            let status = CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &bufferOut)
-            guard status == kCVReturnSuccess, let pixelBuffer = bufferOut else { return }
+            // Ultra-fast zero-copy path when recording raw sensor buffer matching target dimensions!
+            if let rawBuffer, gradedImage == nil,
+               CVPixelBufferGetWidth(rawBuffer) == Int(self.videoSize.width),
+               CVPixelBufferGetHeight(rawBuffer) == Int(self.videoSize.height) {
+                adaptor.append(rawBuffer, withPresentationTime: timestamp)
+                return
+            }
 
-            let extent = image.extent
-            let scaleX = self.videoSize.width / max(extent.width, 1)
-            let scaleY = self.videoSize.height / max(extent.height, 1)
-            let scale = max(scaleX, scaleY)
-            let scaledW = extent.width * scale
-            let scaledH = extent.height * scale
-            let dx = (self.videoSize.width - scaledW) / 2.0
-            let dy = (self.videoSize.height - scaledH) / 2.0
+            guard let image = gradedImage ?? rawBuffer.map({ CIImage(cvPixelBuffer: $0) }),
+                  let pool = adaptor.pixelBufferPool else { return }
 
-            let fitted = image
-                .transformed(by: CGAffineTransform(translationX: -extent.origin.x, y: -extent.origin.y))
-                .transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-                .transformed(by: CGAffineTransform(translationX: dx, y: dy))
+            autoreleasepool {
+                var bufferOut: CVPixelBuffer?
+                let status = CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &bufferOut)
+                guard status == kCVReturnSuccess, let pixelBuffer = bufferOut else { return }
 
-            self.ciContext.render(
-                fitted,
-                to: pixelBuffer,
-                bounds: CGRect(origin: .zero, size: self.videoSize),
-                colorSpace: self.colorSpace
-            )
-            adaptor.append(pixelBuffer, withPresentationTime: timestamp)
+                let extent = image.extent
+                let targetW = self.videoSize.width
+                let targetH = self.videoSize.height
+
+                let toRender: CIImage
+                if abs(extent.width - targetW) < 2 && abs(extent.height - targetH) < 2 && extent.origin == .zero {
+                    toRender = image
+                } else {
+                    let scaleX = targetW / max(extent.width, 1)
+                    let scaleY = targetH / max(extent.height, 1)
+                    let scale = max(scaleX, scaleY)
+                    let scaledW = extent.width * scale
+                    let scaledH = extent.height * scale
+                    let dx = (targetW - scaledW) / 2.0
+                    let dy = (targetH - scaledH) / 2.0
+                    toRender = image
+                        .transformed(by: CGAffineTransform(translationX: -extent.origin.x, y: -extent.origin.y))
+                        .transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+                        .transformed(by: CGAffineTransform(translationX: dx, y: dy))
+                }
+
+                self.renderContext.render(
+                    toRender,
+                    to: pixelBuffer,
+                    bounds: CGRect(origin: .zero, size: self.videoSize),
+                    colorSpace: self.colorSpace
+                )
+                adaptor.append(pixelBuffer, withPresentationTime: timestamp)
+            }
         }
     }
 

@@ -12,59 +12,45 @@ struct AIDirectorBannerView: View {
 
     var body: some View {
         if aiDirector.isEnabled, let sug = aiDirector.suggestion {
-            VStack(spacing: 5) {
-                HStack(spacing: 6) {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 9.5, weight: .bold))
-                        .foregroundStyle(cyanTint)
-                    Text(sug.sceneName)
-                        .font(.system(size: 9.5, weight: .heavy, design: .rounded))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
+            // Ultra-slim single-line Liquid Glass AI Pill (never clutters the viewfinder!)
+            HStack(spacing: 6) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 9.5, weight: .bold))
+                    .foregroundStyle(cyanTint)
+                Text(sug.sceneName)
+                    .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.92))
+                    .lineLimit(1)
 
-                    Spacer(minLength: 4)
+                Spacer(minLength: 4)
 
-                    // 1-Tap Recommended LUT Chip
-                    if let topID = sug.recommendedLUTIDs.first,
-                       let preset = camera.lutLibrary.presets.first(where: { $0.id == topID }) {
-                        let alreadyActive = (camera.selectedLUT.id == preset.id)
-                        Button {
-                            camera.selectedLUT = preset
-                            UISelectionFeedbackGenerator().selectionChanged()
-                            camera.showToast("AI đã áp màu: \(preset.name)")
-                        } label: {
-                            HStack(spacing: 3.5) {
-                                Circle()
-                                    .fill(preset.accentColor)
-                                    .frame(width: 5.5, height: 5.5)
-                                Text(alreadyActive ? "✓ \(preset.name)" : "Áp \(preset.name)")
-                                    .font(.system(size: 9, weight: .black, design: .rounded))
-                                    .lineLimit(1)
-                            }
-                            .foregroundStyle(alreadyActive ? .black : goldTint)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3.5)
-                            .liquidGlass(active: alreadyActive, tint: goldTint)
+                if let topID = sug.recommendedLUTIDs.first,
+                   let preset = camera.lutLibrary.presets.first(where: { $0.id == topID }) {
+                    let alreadyActive = (camera.selectedLUT.id == preset.id)
+                    Button {
+                        camera.selectedLUT = preset
+                        UISelectionFeedbackGenerator().selectionChanged()
+                        camera.showToast("AI đã áp màu: \(preset.name)")
+                    } label: {
+                        HStack(spacing: 3.5) {
+                            Circle()
+                                .fill(preset.accentColor)
+                                .frame(width: 5, height: 5)
+                            Text(alreadyActive ? "✓ \(preset.name)" : "Áp \(preset.name)")
+                                .font(.system(size: 9, weight: .black, design: .rounded))
+                                .lineLimit(1)
                         }
-                        .buttonStyle(.plain)
+                        .foregroundStyle(alreadyActive ? .black : goldTint)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .liquidGlass(active: alreadyActive, tint: goldTint)
                     }
-                }
-
-                // Live Framing Tip
-                HStack(spacing: 4) {
-                    Image(systemName: sug.sceneIcon)
-                        .font(.system(size: 8.5))
-                        .foregroundStyle(goldTint.opacity(0.9))
-                    Text(sug.framingTip)
-                        .font(.system(size: 9, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.84))
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
+                    .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .liquidGlassPanel(cornerRadius: 14)
+            .padding(.vertical, 5)
+            .liquidGlassPanel(cornerRadius: 999)
             .transition(.opacity)
         }
     }

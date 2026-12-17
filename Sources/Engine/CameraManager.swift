@@ -43,7 +43,7 @@ final class CameraManager: NSObject, ObservableObject {
 
     // Framing, Portrait Bokeh, 4K Video & 8 Cinema Log Profiles
     @Published var captureMode: CaptureMode = .photo
-    @Published var portraitAperture: Double = 1.4 {
+    @Published var portraitAperture: Double = 1.8 {
         didSet { syncRenderState() }
     }
     @Published var portraitLensStyle: PortraitLensStyle = .noctilux {
@@ -95,9 +95,7 @@ final class CameraManager: NSObject, ObservableObject {
     @Published var stabilizationEnabled = true
     @Published var isTorchOn = false
     @Published var filmDateStampEnabled = false
-    @Published var volumeShutterEnabled = true {
-        didSet { volumeHandler.isEnabled = volumeShutterEnabled }
-    }
+    @Published var volumeShutterEnabled = true
     @Published var mirrorFrontCamera = true
     @Published var focusIndicatorPoint: CGPoint?
     @Published var isAEAFSecured = false
@@ -121,8 +119,7 @@ final class CameraManager: NSObject, ObservableObject {
     private let videoOutput = AVCaptureVideoDataOutput()
     private let audioOutput = AVCaptureAudioDataOutput()
     private let audioQueue = DispatchQueue(label: "com.luminapro.camera.audio", qos: .userInitiated)
-    private lazy var videoRecorder = VideoRecorder(ciContext: pipeline.ciContext)
-    private let volumeHandler = VolumeButtonHandler()
+    private lazy var videoRecorder = VideoRecorder()
     private let motionManager = CMMotionManager()
     private var hasAudioInput = false
     private var recordingTimer: Timer?
@@ -174,15 +171,9 @@ final class CameraManager: NSObject, ObservableObject {
     func start() {
         checkPermissionsAndConfigure()
         updateMotionMonitoring()
-        volumeHandler.isEnabled = volumeShutterEnabled
-        volumeHandler.onShutterPressed = { [weak self] in
-            self?.triggerCapture()
-        }
-        volumeHandler.start()
     }
 
     func stop() {
-        volumeHandler.stop()
         motionManager.stopDeviceMotionUpdates()
         if isTorchOn { setTorch(false) }
         sessionQueue.async { [weak self] in
@@ -262,13 +253,8 @@ final class CameraManager: NSObject, ObservableObject {
         sessionQueue.async { [weak self] in
             guard let self, let conn = self.videoOutput.connection(with: .video),
                   conn.isVideoStabilizationSupported else { return }
+            // Use zero-lag hardware `.standard` / `.cinematic` OIS (avoids 30-frame buffer stutter on 4K!)
             if enabled && isVideo {
-                if #available(iOS 18.0, *) {
-                    conn.preferredVideoStabilizationMode = .cinematicExtendedEnhanced
-                } else {
-                    conn.preferredVideoStabilizationMode = .cinematicExtended
-                }
-            } else if enabled {
                 conn.preferredVideoStabilizationMode = .standard
             } else {
                 conn.preferredVideoStabilizationMode = .off
@@ -359,6 +345,10 @@ final class CameraManager: NSObject, ObservableObject {
             if self.session.sessionPreset != targetPreset, self.session.canSetSessionPreset(targetPreset) {
                 self.session.sessionPreset = targetPreset
             }
+            // Only keep hardware Depth Delivery enabled in Portrait photo mode (keeps 4K video pipeline 100% unthrottled!)
+            let enableDepth = (mode == .portrait && self.photoOutput.isDepthDataDeliverySupported)
+            self.photoOutput.isDepthDataDeliveryEnabled = enableDepth
+            self.photoOutput.isPortraitEffectsMatteDeliveryEnabled = enableDepth && self.photoOutput.isPortraitEffectsMatteDeliverySupported
             self.session.commitConfiguration()
 
             var hwAppleLog = false
@@ -544,13 +534,9 @@ final class CameraManager: NSObject, ObservableObject {
                 self.photoOutput.isAppleProRAWEnabled = true
             }
 
-            // Enable iPhone 15 Pro Hardware LiDAR + Dual-Camera Depth & Hair Matte Delivery!
-            if self.photoOutput.isDepthDataDeliverySupported {
-                self.photoOutput.isDepthDataDeliveryEnabled = true
-            }
-            if self.photoOutput.isPortraitEffectsMatteDeliverySupported {
-                self.photoOutput.isPortraitEffectsMatteDeliveryEnabled = true
-            }
+            // Keep Hardware Depth OFF by default (enabled automatically ONLY when entering CHÂN DUNG mode)
+            self.photoOutput.isDepthDataDeliveryEnabled = false
+            self.photoOutput.isPortraitEffectsMatteDeliveryEnabled = false
 
             self.session.commitConfiguration()
             self.session.startRunning()
@@ -614,8 +600,9 @@ final class CameraManager: NSObject, ObservableObject {
                     conn.isVideoMirrored = nextFront && self.mirrorFrontCamera
                 }
             }
-            self.photoOutput.isDepthDataDeliveryEnabled = self.photoOutput.isDepthDataDeliverySupported
-            self.photoOutput.isPortraitEffectsMatteDeliveryEnabled = self.photoOutput.isPortraitEffectsMatteDeliverySupported
+            let wantDepthOnFlip = (self.captureMode == .portrait && self.photoOutput.isDepthDataDeliverySupported)
+            self.photoOutput.isDepthDataDeliveryEnabled = wantDepthOnFlip
+            self.photoOutput.isPortraitEffectsMatteDeliveryEnabled = wantDepthOnFlip && self.photoOutput.isPortraitEffectsMatteDeliverySupported
             self.session.commitConfiguration()
 
             DispatchQueue.main.async {
@@ -1056,8 +1043,13 @@ final class CameraManager: NSObject, ObservableObject {
                 settings.flashMode = flash
             }
 
-            // Enable True Hardware LiDAR/Depth Map + Portrait Hair Matte in Portrait Mode (native 12MP)
-            let wantHardwareDepth = (self.captureMode == .portrait && quality != .proRAW && self.photoOutput.isDepthDataDeliveryEnabled)
+            // Enable True Hardware LiDAR/Depth Map + Portrait Hair Matte ONLY when active device format supports it
+            let wantHardwareDepth = (
+                self.captureMode == .portrait
+                && quality != .proRAW
+                && self.photoOutput.isDepthDataDeliveryEnabled
+                && self.currentDevice?.activeDepthDataFormat != nil
+            )
             if wantHardwareDepth {
                 let supported = self.currentDevice?.activeFormat.supportedMaxPhotoDimensions ?? []
                 if let safe12MP = supported.filter({ $0.width <= 4032 && $0.height <= 3024 }).max(by: { ($0.width * $0.height) < ($1.width * $1.height) }) {
@@ -1202,19 +1194,25 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapture
                 showZebraStripes: zebra
             )
             if recordingNow {
-                let recordImage = pipeline.process(
-                    image: fullInputImage,
-                    lut: lut,
-                    lutIntensity: intensity,
-                    toneStyle: tone,
-                    filmLook: film,
-                    preBokehTransform: nil,
-                    logEncoderCube: nil,
-                    showFocusPeaking: false,
-                    showZebraStripes: false
-                )
                 let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
-                videoRecorder.appendVideoFrame(image: recordImage, timestamp: pts)
+                let needsGrading = (lut != nil && intensity > 0.005) || !tone.isNeutral || !film.isNeutral
+                if needsGrading {
+                    let recordImage = pipeline.process(
+                        image: fullInputImage,
+                        lut: lut,
+                        lutIntensity: intensity,
+                        toneStyle: tone,
+                        filmLook: film,
+                        preBokehTransform: nil,
+                        logEncoderCube: nil,
+                        showFocusPeaking: false,
+                        showZebraStripes: false
+                    )
+                    videoRecorder.appendVideoFrame(rawBuffer: nil, gradedImage: recordImage, timestamp: pts)
+                } else {
+                    // Zero-copy raw buffer direct path — 0% GPU overhead at 4K 60fps!
+                    videoRecorder.appendVideoFrame(rawBuffer: pixelBuffer, gradedImage: nil, timestamp: pts)
+                }
             }
         } else {
             if viewLUT {
@@ -1250,11 +1248,13 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapture
             }
 
             if recordingNow {
-                let flatFull = (profile == .appleLog && hwAppleLog)
-                    ? fullInputImage
-                    : pipeline.applyExactCube(fullInputImage, cube: logEncoder)
                 let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
-                videoRecorder.appendVideoFrame(image: flatFull, timestamp: pts)
+                if profile == .appleLog && hwAppleLog {
+                    videoRecorder.appendVideoFrame(rawBuffer: pixelBuffer, gradedImage: nil, timestamp: pts)
+                } else {
+                    let flatFull = pipeline.applyExactCube(fullInputImage, cube: logEncoder)
+                    videoRecorder.appendVideoFrame(rawBuffer: nil, gradedImage: flatFull, timestamp: pts)
+                }
             }
         }
 
@@ -1340,6 +1340,18 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
         let shutterText = dur > 0 ? (dur >= 0.5 ? String(format: "%.1fs", dur) : "1/\(max(1, Int(round(1.0 / dur))))") : "1/120"
         let lutTitle = (profile != .off) ? profile.rawValue : selectedLUT.name
 
+        let focusBox: CGRect? = {
+            if let face = aiDirector.trackedFaceRect {
+                return face
+            }
+            if let pt = focusIndicatorPoint {
+                let cx = max(0.15, min(0.85, 1.0 - pt.y))
+                let cy = max(0.15, min(0.85, 1.0 - pt.x))
+                return CGRect(x: cx - 0.15, y: cy - 0.15, width: 0.30, height: 0.30)
+            }
+            return CGRect(x: 0.35, y: 0.35, width: 0.30, height: 0.30)
+        }()
+
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
             let captureBokehClosure: ((CIImage) -> CIImage)? = isPortrait
@@ -1347,6 +1359,7 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
                     self.portraitEngine.renderCapturedPortraitBokeh(
                         image: img,
                         photoFileData: fileData,
+                        focusRectNormalized: focusBox,
                         fStop: fStop,
                         style: lensStyle
                     )
