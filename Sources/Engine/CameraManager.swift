@@ -262,7 +262,7 @@ final class CameraManager: NSObject, ObservableObject {
             guard let self, let conn = self.videoOutput.connection(with: .video),
                   conn.isVideoStabilizationSupported else { return }
             if enabled && isVideo {
-                if #available(iOS 17.0, *) {
+                if #available(iOS 18.0, *) {
                     conn.preferredVideoStabilizationMode = .cinematicExtendedEnhanced
                 } else {
                     conn.preferredVideoStabilizationMode = .cinematicExtended
