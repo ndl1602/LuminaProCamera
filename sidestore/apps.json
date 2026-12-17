@@ -17,6 +17,15 @@
       "category": "photo-video",
       "versions": [
         {
+          "version": "3.0.0",
+          "buildVersion": "10",
+          "date": "2026-12-17T13:41:15Z",
+          "localizedDescription": "fix: guard cinematicExtendedEnhanced with iOS 18.0 availability",
+          "downloadURL": "https://github.com/ndl1602/LuminaProCamera/releases/download/v3.0.0/NDLProCam.ipa",
+          "size": 6154406,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "2.5.0",
           "buildVersion": "9",
           "date": "2026-12-16T14:13:55Z",
