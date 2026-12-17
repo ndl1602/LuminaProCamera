@@ -36,7 +36,8 @@ final class ImagePipeline {
     }
 
     /// Processes a CIImage with optional pre-LUT Optical Portrait Bokeh, Tone & Color Pad,
-    /// 3D LUT (with intensity blend), optical film effects (Bloom, Grain, Vignette), or exact 3D Log Encoding.
+    /// 3D LUT (with intensity blend), optical film effects (Bloom, Grain, Vignette), exact 3D Log Encoding,
+    /// plus optional Focus Peaking & Highlight Zebra warning (>94% clipping, preview only).
     func process(
         image: CIImage,
         lut: ParsedLUT?,
@@ -46,6 +47,7 @@ final class ImagePipeline {
         preBokehTransform: ((CIImage) -> CIImage)? = nil,
         logEncoderCube: ParsedLUT? = nil,
         showFocusPeaking: Bool = false,
+        showZebraStripes: Bool = false,
         cropAspect: AspectRatioOption? = nil
     ) -> CIImage {
         var output = image
@@ -63,9 +65,8 @@ final class ImagePipeline {
         // 0.5 Exact 3D Cinema Log Encoding (Apple Log / S-Log3 / S-Log2 / ARRI LogC4 / C-Log3 / F-Log2 / D-Log M / RED Log3G10)
         if let logEncoderCube {
             output = applyExactCube(output, cube: logEncoderCube)
-            if showFocusPeaking {
-                output = applyFocusPeaking(output)
-            }
+            if showFocusPeaking { output = applyFocusPeaking(output) }
+            if showZebraStripes { output = applyZebraOverlay(output) }
             return output
         }
 
@@ -102,9 +103,12 @@ final class ImagePipeline {
             output = applyFilmLook(output, look: filmLook)
         }
 
-        // 4. Focus Peaking overlay (Pro Manual Focus helper — preview only)
+        // 4. Pro Preview Assist Overlays (never baked into saved media)
         if showFocusPeaking {
             output = applyFocusPeaking(output)
+        }
+        if showZebraStripes {
+            output = applyZebraOverlay(output)
         }
 
         return output
@@ -208,6 +212,38 @@ final class ImagePipeline {
         }
 
         return img
+    }
+
+    // MARK: - Highlight Clipping Zebra Stripes (>94% Overexposure Warning, GPU-only)
+
+    func applyZebraOverlay(_ input: CIImage) -> CIImage {
+        let extent = input.extent
+        // Isolate clipped pixels > 0.93 luminance as white mask
+        let lumaMask = CIFilter.colorMatrix()
+        lumaMask.inputImage = input
+        lumaMask.rVector = CIVector(x: 15, y: 15, z: 15, w: 0)
+        lumaMask.gVector = CIVector(x: 15, y: 15, z: 15, w: 0)
+        lumaMask.bVector = CIVector(x: 15, y: 15, z: 15, w: 0)
+        lumaMask.aVector = CIVector(x: 0, y: 0, z: 0, w: 1)
+        lumaMask.biasVector = CIVector(x: -42, y: -42, z: -42, w: 0)
+        guard let mask = lumaMask.outputImage?.cropped(to: extent) else { return input }
+
+        // Diagonal red/white cinema zebra stripes
+        let stripes = CIFilter.stripesGenerator()
+        stripes.color0 = CIColor(red: 1.0, green: 0.22, blue: 0.18, alpha: 0.82)
+        stripes.color1 = CIColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.15)
+        stripes.width = Float(max(4.0, min(extent.width, extent.height) * 0.008))
+        stripes.sharpness = 0.85
+        guard let rawStripes = stripes.outputImage else { return input }
+        let diagonal = rawStripes
+            .transformed(by: CGAffineTransform(rotationAngle: .pi / 4.0))
+            .cropped(to: extent)
+
+        let blend = CIFilter.blendWithMask()
+        blend.inputImage = diagonal
+        blend.backgroundImage = input
+        blend.maskImage = mask
+        return blend.outputImage?.cropped(to: extent) ?? input
     }
 
     // MARK: - Focus Peaking (Green Edge Highlight for Manual Focus)

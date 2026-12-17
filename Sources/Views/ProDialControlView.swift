@@ -32,6 +32,20 @@ struct ProDialControlView: View {
 
                 Spacer()
 
+                // Highlight Clipping Zebra Warning Toggle (for Apple Log / bright skies)
+                Button {
+                    camera.zebraStripesEnabled.toggle()
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                } label: {
+                    Text("ZEBRA")
+                        .font(.system(size: 9.5, weight: .black))
+                        .foregroundStyle(camera.zebraStripesEnabled ? .white : .red.opacity(0.9))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(camera.zebraStripesEnabled ? Color.red : Color.red.opacity(0.18))
+                        .clipShape(Capsule())
+                }
+
                 if camera.activeProParam == .focus {
                     Button {
                         camera.focusPeakingEnabled.toggle()

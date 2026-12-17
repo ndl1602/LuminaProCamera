@@ -16,6 +16,9 @@ struct InAppGalleryView: View {
     @State private var showChrome = true
     @State private var currentShareImage: UIImage?
     @State private var showShareSheet = false
+    @State private var editorImage: UIImage?
+    @State private var editorAsset: PHAsset?
+    @State private var showPhotoEditor = false
     @State private var authLimitedOrDenied = false
 
     private let goldTint = Color(hex: "#FFD60A")
@@ -117,6 +120,19 @@ struct InAppGalleryView: View {
                     .presentationDetents([.medium, .large])
             }
         }
+        .fullScreenCover(isPresented: $showPhotoEditor) {
+            if let img = editorImage {
+                PhotoEditorView(
+                    originalImage: img,
+                    asset: editorAsset,
+                    library: camera.lutLibrary,
+                    pipeline: camera.pipeline,
+                    onSaved: {
+                        loadPhotoLibraryAssets()
+                    }
+                )
+            }
+        }
     }
 
     // MARK: - Top Liquid Glass Header
@@ -159,8 +175,26 @@ struct InAppGalleryView: View {
 
             Spacer()
 
-            // Share & Delete Actions
-            HStack(spacing: 8) {
+            // Edit LUT, Share & Delete Actions
+            HStack(spacing: 6) {
+                if !assets.indices.contains(currentIndex) || assets[currentIndex].mediaType == .image {
+                    Button {
+                        openEditorForCurrentPhoto()
+                    } label: {
+                        HStack(spacing: 3.5) {
+                            Image(systemName: "wand.and.stars")
+                                .font(.system(size: 11.5, weight: .bold))
+                            Text("Sửa LUT")
+                                .font(.system(size: 11, weight: .black))
+                        }
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 10)
+                        .frame(height: 34)
+                        .liquidGlass(active: true, tint: goldTint)
+                    }
+                    .buttonStyle(.plain)
+                }
+
                 Button {
                     prepareShareCurrentAsset()
                 } label: {
@@ -275,6 +309,34 @@ struct InAppGalleryView: View {
         } else {
             let mp = Double(asset.pixelWidth * asset.pixelHeight) / 1_000_000.0
             return String(format: "%.1f MP • %dx%d", mp, asset.pixelWidth, asset.pixelHeight)
+        }
+    }
+
+    private func openEditorForCurrentPhoto() {
+        if assets.indices.contains(currentIndex) {
+            let asset = assets[currentIndex]
+            guard asset.mediaType == .image else { return }
+            let opts = PHImageRequestOptions()
+            opts.deliveryMode = .highQualityFormat
+            opts.isNetworkAccessAllowed = true
+            PHImageManager.default().requestImage(
+                for: asset,
+                targetSize: PHImageManagerMaximumSize,
+                contentMode: .aspectFit,
+                options: opts
+            ) { img, _ in
+                if let img {
+                    DispatchQueue.main.async {
+                        self.editorImage = img
+                        self.editorAsset = asset
+                        self.showPhotoEditor = true
+                    }
+                }
+            }
+        } else if let fallback = camera.lastCapturedPreviewImage ?? camera.lastCapturedThumbnail {
+            editorImage = fallback
+            editorAsset = nil
+            showPhotoEditor = true
         }
     }
 

@@ -5,6 +5,7 @@ struct ContentView: View {
     @StateObject private var camera = CameraManager()
 
     @State private var showTonePad = false
+    @State private var showQuickTools = false
     @State private var showApertureBar = false
     @State private var showRecipes = false
     @State private var showLogPicker = false
@@ -12,6 +13,8 @@ struct ContentView: View {
     @State private var showLastPhotoSheet = false
     @State private var shutterFlash = false
     @State private var pinchStartDisplayZoom: Double?
+    @State private var evDragStartBias: Double?
+    @State private var showEVHud = false
 
     private let goldTint = Color(hex: "#FFD60A")
     private let cyanTint = Color(hex: "#32ADE6")
@@ -208,6 +211,22 @@ struct ContentView: View {
                     .liquidGlass(active: camera.gridStyle != .off, tint: goldTint)
             }
 
+            // Quick Tools (Timer, 90s Date Stamp, 4K OIS, Torch, Volume Shutter, Mirror)
+            let toolsBadgeActive = showQuickTools || camera.timerMode != .off || camera.filmDateStampEnabled || camera.isTorchOn
+            Button {
+                withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                    showQuickTools.toggle()
+                    if showQuickTools { showTonePad = false }
+                }
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(toolsBadgeActive ? .black : .white.opacity(0.88))
+                    .frame(width: 27, height: 27)
+                    .liquidGlass(active: toolsBadgeActive, tint: goldTint)
+            }
+
             // Recipes
             Button {
                 showRecipes = true
@@ -294,6 +313,29 @@ struct ContentView: View {
                                 pinchStartDisplayZoom = nil
                             }
                     )
+                    // Vertical 1-finger drag on viewfinder adjusts Exposure (EV) like native iPhone Camera!
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 16)
+                            .onChanged { value in
+                                // Only activate on predominantly vertical swipes
+                                guard abs(value.translation.height) > abs(value.translation.width) * 1.4 else { return }
+                                if evDragStartBias == nil {
+                                    evDragStartBias = camera.evBias
+                                    withAnimation(.easeInOut(duration: 0.14)) { showEVHud = true }
+                                }
+                                let start = evDragStartBias ?? 0.0
+                                let deltaEV = Double(-value.translation.height / 110.0)
+                                camera.setEVBias(start + deltaEV)
+                            }
+                            .onEnded { _ in
+                                evDragStartBias = nil
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.85) {
+                                    if evDragStartBias == nil {
+                                        withAnimation(.easeOut(duration: 0.2)) { showEVHud = false }
+                                    }
+                                }
+                            }
+                    )
 
                 // Composition Grid
                 if camera.gridStyle != .off {
@@ -329,6 +371,50 @@ struct ContentView: View {
                         .font(.system(size: 84, weight: .bold, design: .rounded))
                         .foregroundStyle(.white)
                         .shadow(color: .black.opacity(0.6), radius: 12)
+                }
+
+                // Floating Sun Exposure (EV) Swipe Indicator
+                if showEVHud || abs(camera.evBias) >= 0.1 {
+                    VStack {
+                        Spacer()
+                        HStack {
+                            Spacer()
+                            HStack(spacing: 4) {
+                                Image(systemName: "sun.max.fill")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(goldTint)
+                                Text(String(format: "%+.1f EV", camera.evBias))
+                                    .font(.system(size: 10.5, weight: .black, design: .monospaced))
+                                    .foregroundStyle(.white)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .liquidGlassPanel(cornerRadius: 999)
+                            .padding(.trailing, 10)
+                        }
+                        Spacer()
+                    }
+                    .frame(width: frameSize.width, height: frameSize.height)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+                }
+
+                // Live 90s Glowing Film Date Stamp Preview (Bottom-Right Corner)
+                if camera.filmDateStampEnabled && camera.captureMode != .video {
+                    VStack {
+                        Spacer()
+                        HStack {
+                            Spacer()
+                            Text(liveFilmDateText)
+                                .font(.system(size: 13, weight: .bold, design: .monospaced))
+                                .foregroundStyle(Color(red: 1.0, green: 0.62, blue: 0.14))
+                                .shadow(color: Color(red: 1.0, green: 0.32, blue: 0.02).opacity(0.9), radius: 4)
+                                .padding(.trailing, 14)
+                                .padding(.bottom, 54)
+                        }
+                    }
+                    .frame(width: frameSize.width, height: frameSize.height)
+                    .allowsHitTesting(false)
                 }
 
                 // Top Viewfinder HUD Badges (Cinema LOG / Portrait Bokeh / 4K FPS / REC)
@@ -407,6 +493,12 @@ struct ContentView: View {
                 VStack(spacing: 8) {
                     Spacer()
 
+                    if showQuickTools {
+                        QuickToolsPanelView(camera: camera)
+                            .padding(.horizontal, 10)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+
                     if showTonePad {
                         ToneColorPadView(camera: camera)
                             .padding(.horizontal, 10)
@@ -472,7 +564,33 @@ struct ContentView: View {
                         }
                     }
 
-                    // Floating Liquid Glass Swipe-to-Zoom Ruler Wheel & Focal Capsule
+                    // Hold-to-Compare Original vs LUT Pill (left-aligned cleanly above centered Zoom Dial)
+                    if camera.selectedLUT.fileName != nil || camera.logProfile != .off {
+                        HStack {
+                            Text(camera.isComparingOriginal ? "ẢNH GỐC" : "GIỮ SO SÁNH")
+                                .font(.system(size: 8.5, weight: .black, design: .rounded))
+                                .foregroundStyle(camera.isComparingOriginal ? .black : .white.opacity(0.92))
+                                .padding(.horizontal, 9)
+                                .frame(height: 24)
+                                .liquidGlass(active: camera.isComparingOriginal, tint: goldTint)
+                                .gesture(
+                                    DragGesture(minimumDistance: 0)
+                                        .onChanged { _ in
+                                            if !camera.isComparingOriginal {
+                                                camera.isComparingOriginal = true
+                                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                            }
+                                        }
+                                        .onEnded { _ in
+                                            camera.isComparingOriginal = false
+                                        }
+                                )
+                            Spacer()
+                        }
+                        .padding(.horizontal, 10)
+                    }
+
+                    // Centered Floating Liquid Glass Swipe-to-Zoom Ruler Wheel
                     if !camera.isUsingFrontCamera {
                         ZoomDialControlView(camera: camera)
                             .padding(.bottom, 10)
@@ -559,6 +677,7 @@ struct ContentView: View {
                     Button {
                         withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
                             showTonePad.toggle()
+                            if showTonePad { showQuickTools = false }
                         }
                     } label: {
                         Image(systemName: "slider.horizontal.below.square.and.square.filled")
@@ -672,7 +791,14 @@ struct ContentView: View {
         case .leicaWhite: return "LW"
         case .leicaDark: return "LB"
         case .polaroid: return "POL"
+        case .film35mm: return "35mm"
         }
+    }
+
+    private var liveFilmDateText: String {
+        let df = DateFormatter()
+        df.dateFormat = "''yy  MM  dd"
+        return df.string(from: Date())
     }
 
     private var permissionPlaceholder: some View {

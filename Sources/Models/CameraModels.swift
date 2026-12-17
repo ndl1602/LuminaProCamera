@@ -403,6 +403,7 @@ enum FrameStyle: String, CaseIterable, Identifiable {
     case leicaWhite = "Leica W"
     case leicaDark = "Leica B"
     case polaroid = "Polaroid"
+    case film35mm = "35mm Film"
 
     var id: String { rawValue }
 }

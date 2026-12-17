@@ -86,6 +86,19 @@ final class CameraManager: NSObject, ObservableObject {
     @Published var isManualFocus = false
     @Published var lensPosition: Float = 0.5
     @Published var focusPeakingEnabled = false
+    @Published var zebraStripesEnabled = false {
+        didSet { syncRenderState() }
+    }
+    @Published var isComparingOriginal = false {
+        didSet { syncRenderState() }
+    }
+    @Published var stabilizationEnabled = true
+    @Published var isTorchOn = false
+    @Published var filmDateStampEnabled = false
+    @Published var volumeShutterEnabled = true {
+        didSet { volumeHandler.isEnabled = volumeShutterEnabled }
+    }
+    @Published var mirrorFrontCamera = true
     @Published var focusIndicatorPoint: CGPoint?
     @Published var isAEAFSecured = false
 
@@ -108,6 +121,7 @@ final class CameraManager: NSObject, ObservableObject {
     private let audioOutput = AVCaptureAudioDataOutput()
     private let audioQueue = DispatchQueue(label: "com.luminapro.camera.audio", qos: .userInitiated)
     private lazy var videoRecorder = VideoRecorder(ciContext: pipeline.ciContext)
+    private let volumeHandler = VolumeButtonHandler()
     private let motionManager = CMMotionManager()
     private var hasAudioInput = false
     private var recordingTimer: Timer?
@@ -131,6 +145,8 @@ final class CameraManager: NSObject, ObservableObject {
     private var renderToneStyle = ToneStyle()
     private var renderFilmLook = FilmLook()
     private var renderFocusPeaking = false
+    private var renderZebraStripes = false
+    private var renderCompareOriginal = false
     private var renderProMode = false
     private var renderLogProfile: CinemaLogProfile = .off
     private var renderLogViewLUT = true
@@ -157,10 +173,17 @@ final class CameraManager: NSObject, ObservableObject {
     func start() {
         checkPermissionsAndConfigure()
         updateMotionMonitoring()
+        volumeHandler.isEnabled = volumeShutterEnabled
+        volumeHandler.onShutterPressed = { [weak self] in
+            self?.triggerCapture()
+        }
+        volumeHandler.start()
     }
 
     func stop() {
+        volumeHandler.stop()
         motionManager.stopDeviceMotionUpdates()
+        if isTorchOn { setTorch(false) }
         sessionQueue.async { [weak self] in
             if self?.session.isRunning == true {
                 self?.session.stopRunning()
@@ -175,6 +198,8 @@ final class CameraManager: NSObject, ObservableObject {
         renderToneStyle = toneStyle
         renderFilmLook = filmLook
         renderFocusPeaking = focusPeakingEnabled && isManualFocus && isProMode
+        renderZebraStripes = zebraStripesEnabled && isProMode
+        renderCompareOriginal = isComparingOriginal
         renderProMode = isProMode
         renderLogProfile = logProfile
         renderLogViewLUT = logViewLUTEnabled
@@ -183,6 +208,71 @@ final class CameraManager: NSObject, ObservableObject {
         renderPortraitAperture = portraitAperture
         renderPortraitStyle = portraitLensStyle
         stateLock.unlock()
+    }
+
+    // MARK: - v3.0 Flagship Quick Controls (Torch, Cinematic OIS, Date Stamp, Mirror Selfie)
+
+    func toggleTorch() {
+        setTorch(!isTorchOn)
+    }
+
+    private func setTorch(_ on: Bool) {
+        sessionQueue.async { [weak self] in
+            guard let self, let device = self.currentDevice, device.hasTorch else {
+                DispatchQueue.main.async { self?.showToast("Camera trước không hỗ trợ đèn trợ sáng") }
+                return
+            }
+            do {
+                try device.lockForConfiguration()
+                if on && device.isTorchModeSupported(.on) {
+                    try device.setTorchModeOn(level: 0.75)
+                } else {
+                    device.torchMode = .off
+                }
+                device.unlockForConfiguration()
+                DispatchQueue.main.async {
+                    self.isTorchOn = on
+                    self.showToast(on ? "Đèn trợ sáng: BẬT" : "Đèn trợ sáng: TẮT")
+                }
+            } catch {}
+        }
+    }
+
+    func toggleStabilization() {
+        stabilizationEnabled.toggle()
+        applyVideoStabilization()
+        showToast(stabilizationEnabled ? "Chống rung điện ảnh 4K: BẬT" : "Chống rung điện ảnh: TẮT")
+    }
+
+    func toggleMirrorFrontCamera() {
+        mirrorFrontCamera.toggle()
+        sessionQueue.async { [weak self] in
+            guard let self, self.isUsingFrontCamera,
+                  let conn = self.videoOutput.connection(with: .video),
+                  conn.isVideoMirroringSupported else { return }
+            conn.isVideoMirrored = self.mirrorFrontCamera
+        }
+        showToast(mirrorFrontCamera ? "Lật gương Selfie: BẬT" : "Lật gương Selfie: TẮT")
+    }
+
+    private func applyVideoStabilization() {
+        let enabled = stabilizationEnabled
+        let isVideo = (captureMode == .video)
+        sessionQueue.async { [weak self] in
+            guard let self, let conn = self.videoOutput.connection(with: .video),
+                  conn.isVideoStabilizationSupported else { return }
+            if enabled && isVideo {
+                if #available(iOS 17.0, *) {
+                    conn.preferredVideoStabilizationMode = .cinematicExtendedEnhanced
+                } else {
+                    conn.preferredVideoStabilizationMode = .cinematicExtended
+                }
+            } else if enabled {
+                conn.preferredVideoStabilizationMode = .standard
+            } else {
+                conn.preferredVideoStabilizationMode = .off
+            }
+        }
     }
 
     private func updateActiveLogCubes() {
@@ -307,6 +397,7 @@ final class CameraManager: NSObject, ObservableObject {
             if !self.isUsingFrontCamera {
                 self.applyFocalLength(self.focalLength)
             }
+            self.applyVideoStabilization()
         }
     }
 
@@ -511,13 +602,14 @@ final class CameraManager: NSObject, ObservableObject {
                     conn.videoRotationAngle = 90
                 }
                 if conn.isVideoMirroringSupported {
-                    conn.isVideoMirrored = nextFront
+                    conn.isVideoMirrored = nextFront && self.mirrorFrontCamera
                 }
             }
             self.session.commitConfiguration()
 
             DispatchQueue.main.async {
                 self.isUsingFrontCamera = nextFront
+                self.isTorchOn = false
                 self.focalLength = .mm24
                 self.displayZoom = 1.0
                 self.minISO = newDevice.activeFormat.minISO
@@ -526,6 +618,7 @@ final class CameraManager: NSObject, ObservableObject {
             if !nextFront {
                 self.applyFocalLength(.mm24)
             }
+            self.applyVideoStabilization()
         }
     }
 
@@ -1026,6 +1119,8 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapture
         let tone = renderToneStyle
         let film = renderFilmLook
         let peaking = renderFocusPeaking
+        let zebra = renderZebraStripes
+        let compareOrig = renderCompareOriginal
         let pro = renderProMode
         let profile = renderLogProfile
         let viewLUT = renderLogViewLUT
@@ -1046,13 +1141,13 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapture
             ? fullInputImage.transformed(by: CGAffineTransform(scaleX: previewScale, y: previewScale))
             : fullInputImage
 
-        if isPortrait {
+        if isPortrait && !compareOrig {
             portraitEngine.updateLiveMaskAsync(from: pixelBuffer) { [weak self] detected in
                 self?.portraitSubjectDetected = detected
             }
         }
 
-        let liveBokehClosure: ((CIImage) -> CIImage)? = isPortrait
+        let liveBokehClosure: ((CIImage) -> CIImage)? = (isPortrait && !compareOrig)
             ? { [weak self] img in
                 self?.portraitEngine.applyLivePortraitBokeh(to: img, fStop: fStop, style: lensStyle) ?? img
             }
@@ -1060,7 +1155,10 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapture
 
         let previewImage: CIImage
 
-        if profile == .off {
+        if compareOrig && !recordingNow {
+            // Hold-to-Compare: show untouched raw sensor preview instantly!
+            previewImage = previewSource
+        } else if profile == .off {
             previewImage = pipeline.process(
                 image: previewSource,
                 lut: lut,
@@ -1069,7 +1167,8 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapture
                 filmLook: film,
                 preBokehTransform: liveBokehClosure,
                 logEncoderCube: nil,
-                showFocusPeaking: peaking
+                showFocusPeaking: peaking,
+                showZebraStripes: zebra
             )
             if recordingNow {
                 let recordImage = pipeline.process(
@@ -1080,7 +1179,8 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapture
                     filmLook: film,
                     preBokehTransform: nil,
                     logEncoderCube: nil,
-                    showFocusPeaking: false
+                    showFocusPeaking: false,
+                    showZebraStripes: false
                 )
                 let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
                 videoRecorder.appendVideoFrame(image: recordImage, timestamp: pts)
@@ -1097,13 +1197,14 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapture
                     toneStyle: tone,
                     filmLook: film,
                     logEncoderCube: nil,
-                    showFocusPeaking: peaking
+                    showFocusPeaking: peaking,
+                    showZebraStripes: zebra
                 )
             } else {
                 let flatPreview = (profile == .appleLog && hwAppleLog)
                     ? previewSource
                     : pipeline.applyExactCube(previewSource, cube: logEncoder)
-                previewImage = peaking
+                previewImage = (peaking || zebra)
                     ? pipeline.process(
                         image: flatPreview,
                         lut: nil,
@@ -1111,7 +1212,8 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapture
                         toneStyle: ToneStyle(),
                         filmLook: FilmLook(),
                         logEncoderCube: nil,
-                        showFocusPeaking: true
+                        showFocusPeaking: peaking,
+                        showZebraStripes: zebra
                     )
                     : flatPreview
             }
@@ -1189,6 +1291,7 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
 
         let aspect = aspectRatio
         let activeFrame = frameStyle
+        let wantDateStamp = filmDateStampEnabled
         let rawBackup = pendingRawData
         let focalText = "\(displayMillimeters)mm"
         let apertureText: String = {
@@ -1233,7 +1336,16 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
 
             var thumbImage = UIImage(data: encodedData)
 
-            // Apply Leica / Polaroid EXIF border frame if enabled
+            // Apply 90s glowing orange film date stamp if enabled (before border frames)
+            if wantDateStamp, let baseUI = thumbImage {
+                let stamped = FrameRenderer.applyFilmDateStamp(to: baseUI)
+                if let jpegStamped = stamped.jpegData(compressionQuality: 0.94) {
+                    encodedData = jpegStamped
+                    thumbImage = stamped
+                }
+            }
+
+            // Apply Leica / Polaroid / 35mm Film EXIF border frame if enabled
             if activeFrame != .none, let baseUIImage = thumbImage {
                 let formatter = DateFormatter()
                 formatter.dateFormat = "yyyy.MM.dd"
