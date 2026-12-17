@@ -250,7 +250,7 @@ struct PhotoEditorView: View {
                             .foregroundStyle(active ? .black : .white.opacity(0.85))
                             .padding(.horizontal, 9)
                             .frame(height: 25)
-                            .liquidGlass(active: active)
+                            .fastGlassCard(active: active, tint: goldTint, cornerRadius: 999)
                         }
                         .buttonStyle(.plain)
                     }
@@ -289,7 +289,7 @@ struct PhotoEditorView: View {
                             }
                             .padding(.horizontal, 9.5)
                             .frame(height: 46)
-                            .liquidGlass(active: isSelected, tint: .white, cornerRadius: 12)
+                            .fastGlassCard(active: isSelected, tint: .white, cornerRadius: 12)
                         }
                         .buttonStyle(.plain)
                     }

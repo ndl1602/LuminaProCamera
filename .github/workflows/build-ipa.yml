@@ -13,7 +13,7 @@ permissions:
 jobs:
   build-ipa:
     name: Build NDLProCam IPA & Publish Release
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
 
     steps:
       - name: Checkout repository

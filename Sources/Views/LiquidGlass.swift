@@ -1,8 +1,9 @@
 import SwiftUI
 
-// MARK: - High-Performance 120Hz ProMotion Liquid Glass Design System
-// Uses real UIVisualEffectView (.ultraThinMaterial) ONLY on outer floating docks (max 4 on screen),
-// and zero-blur specular optical glass on inner buttons & scrolling LazyHStack cells for 0ms lag!
+// MARK: - Native iOS 26 / iOS 27 Apple Liquid Glass Design System (Xcode 26 SDK)
+// Uses genuine `.glassEffect(.regular.interactive(), in:)` with real-time GPU optical refraction,
+// touch-point illumination, and bouncy physics on iOS 26/27 — plus an ultra-fast zero-pass
+// `.fastGlassCard` variant for 120Hz scrolling inside 148-LUT LazyHStacks!
 
 struct LiquidGlassCapsuleModifier: ViewModifier {
     var active: Bool = false
@@ -11,15 +12,26 @@ struct LiquidGlassCapsuleModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        if #available(iOS 26.0, *) {
+            if active {
+                content
+                    .glassEffect(.regular.tint(tint.opacity(0.88)).interactive(), in: shape)
+            } else {
+                content
+                    .glassEffect(.regular.interactive(), in: shape)
+            }
+        } else {
+            fallbackBody(content, shape: shape)
+        }
+    }
+
+    private func fallbackBody(_ content: Content, shape: RoundedRectangle) -> some View {
         content
             .background {
                 if active {
                     shape.fill(
                         LinearGradient(
-                            colors: [
-                                tint.opacity(0.95),
-                                tint.opacity(0.76)
-                            ],
+                            colors: [tint.opacity(0.95), tint.opacity(0.76)],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
@@ -27,10 +39,7 @@ struct LiquidGlassCapsuleModifier: ViewModifier {
                 } else {
                     shape.fill(
                         LinearGradient(
-                            colors: [
-                                Color.white.opacity(0.15),
-                                Color.white.opacity(0.06)
-                            ],
+                            colors: [Color.white.opacity(0.15), Color.white.opacity(0.06)],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
@@ -38,7 +47,6 @@ struct LiquidGlassCapsuleModifier: ViewModifier {
                 }
             }
             .overlay {
-                // Crisp Liquid Glass specular rim refraction (zero offscreen blur pass!)
                 shape.strokeBorder(
                     LinearGradient(
                         colors: active
@@ -58,16 +66,59 @@ struct LiquidGlassPanelModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        if #available(iOS 26.0, *) {
+            content
+                .glassEffect(.regular, in: shape)
+        } else {
+            content
+                .background {
+                    ZStack {
+                        shape.fill(.ultraThinMaterial)
+                        shape.fill(
+                            LinearGradient(
+                                colors: [Color.white.opacity(0.09), Color.black.opacity(0.35)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                    }
+                }
+                .overlay {
+                    shape.strokeBorder(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.42), Color.white.opacity(0.08), Color.white.opacity(0.20)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.9
+                    )
+                }
+        }
+    }
+}
+
+/// Zero-offscreen-pass optical glass card tailored for 120Hz ProMotion scrolling in 148-LUT strips.
+struct FastGlassCardModifier: ViewModifier {
+    var active: Bool = false
+    var tint: Color = .white
+    var cornerRadius: CGFloat = 12
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content
             .background {
-                ZStack {
-                    shape.fill(.ultraThinMaterial)
+                if active {
                     shape.fill(
                         LinearGradient(
-                            colors: [
-                                Color.white.opacity(0.09),
-                                Color.black.opacity(0.35)
-                            ],
+                            colors: [tint.opacity(0.96), tint.opacity(0.82)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                } else {
+                    shape.fill(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.14), Color.white.opacity(0.05)],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
@@ -77,15 +128,13 @@ struct LiquidGlassPanelModifier: ViewModifier {
             .overlay {
                 shape.strokeBorder(
                     LinearGradient(
-                        colors: [
-                            Color.white.opacity(0.42),
-                            Color.white.opacity(0.08),
-                            Color.white.opacity(0.20)
-                        ],
+                        colors: active
+                            ? [Color.white.opacity(0.9), tint.opacity(0.4), Color.white.opacity(0.45)]
+                            : [Color.white.opacity(0.36), Color.white.opacity(0.07), Color.white.opacity(0.18)],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    lineWidth: 0.9
+                    lineWidth: active ? 1.15 : 0.8
                 )
             }
     }
@@ -98,5 +147,9 @@ extension View {
 
     func liquidGlassPanel(cornerRadius: CGFloat = 22) -> some View {
         modifier(LiquidGlassPanelModifier(cornerRadius: cornerRadius))
+    }
+
+    func fastGlassCard(active: Bool = false, tint: Color = .white, cornerRadius: CGFloat = 12) -> some View {
+        modifier(FastGlassCardModifier(active: active, tint: tint, cornerRadius: cornerRadius))
     }
 }

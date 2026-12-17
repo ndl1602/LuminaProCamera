@@ -775,25 +775,26 @@ struct ContentView: View {
                     camera.triggerCapture()
                 } label: {
                     ZStack {
-                        // Outer Liquid Glass Ring with Specular Highlight
+                        // Native iOS 26/27 Interactive Liquid Glass Shutter Ring
                         Circle()
-                            .fill(.ultraThinMaterial)
+                            .fill(Color.clear)
                             .frame(width: 74, height: 74)
+                            .liquidGlass(active: false, cornerRadius: 37)
                             .overlay(
                                 Circle().strokeBorder(
                                     LinearGradient(
                                         colors: [
-                                            Color.white.opacity(0.9),
-                                            Color.white.opacity(0.28),
-                                            Color.white.opacity(0.65)
+                                            Color.white.opacity(0.92),
+                                            Color.white.opacity(0.32),
+                                            Color.white.opacity(0.70)
                                         ],
                                         startPoint: .topLeading,
                                         endPoint: .bottomTrailing
                                     ),
-                                    lineWidth: 2.8
+                                    lineWidth: 2.6
                                 )
                             )
-                            .shadow(color: .black.opacity(0.5), radius: 10, y: 4)
+                            .shadow(color: .black.opacity(0.45), radius: 10, y: 4)
 
                         if camera.captureMode == .video {
                             RoundedRectangle(cornerRadius: camera.isRecordingVideo ? 8 : 29, style: .continuous)

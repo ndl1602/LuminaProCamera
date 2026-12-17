@@ -67,7 +67,7 @@ struct LUTStripView: View {
                         .foregroundStyle(Color(hex: "#FFD60A"))
                         .padding(.horizontal, 9)
                         .frame(height: 25)
-                        .liquidGlass()
+                        .fastGlassCard(active: false, tint: Color(hex: "#FFD60A"), cornerRadius: 999)
                     }
                     .buttonStyle(.plain)
 
@@ -90,7 +90,7 @@ struct LUTStripView: View {
                             .foregroundStyle(active ? .black : .white.opacity(0.88))
                             .padding(.horizontal, 9)
                             .frame(height: 25)
-                            .liquidGlass(active: active)
+                            .fastGlassCard(active: active, tint: Color(hex: "#FFD60A"), cornerRadius: 999)
                         }
                         .buttonStyle(.plain)
                     }
@@ -175,7 +175,7 @@ struct LUTStripView: View {
                             }
                             .padding(.horizontal, 9.5)
                             .frame(height: 45)
-                            .liquidGlass(active: isSelected, tint: .white, cornerRadius: 12)
+                            .fastGlassCard(active: isSelected, tint: .white, cornerRadius: 12)
                         }
                         .buttonStyle(.plain)
                     }
