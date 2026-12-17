@@ -6,6 +6,8 @@ struct ContentView: View {
 
     @State private var showTonePad = false
     @State private var showQuickTools = false
+    @State private var showPoseSheet = false
+    @State private var activePose: PoseGuideItem?
     @State private var showApertureBar = false
     @State private var showRecipes = false
     @State private var showLogPicker = false
@@ -95,6 +97,10 @@ struct ContentView: View {
         }
         .sheet(isPresented: $showLogPicker) {
             LogProfileSheetView(camera: camera)
+                .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $showPoseSheet) {
+            AIPoseCoachSheetView(camera: camera, activePose: $activePose)
                 .presentationDetents([.medium, .large])
         }
         .fullScreenCover(isPresented: $showLastPhotoSheet) {
@@ -344,6 +350,18 @@ struct ContentView: View {
                         .allowsHitTesting(false)
                 }
 
+                // AI Pose Coach Translucent Ghost Silhouette Guide
+                if let activePose {
+                    PoseSilhouetteOverlay(pose: activePose)
+                        .frame(width: frameSize.width, height: frameSize.height)
+                        .allowsHitTesting(false)
+                }
+
+                // Live AI Face Tracking Corner Brackets (isolated subview so ContentView never re-renders!)
+                AIFaceTrackingOverlay(aiDirector: camera.aiDirector, frameSize: frameSize)
+                    .frame(width: frameSize.width, height: frameSize.height)
+                    .allowsHitTesting(false)
+
                 // Horizon Level (Pro Mode — isolated telemetry observer)
                 if camera.isProMode {
                     HorizonLevelOverlay(telemetry: camera.proTelemetry)
@@ -475,11 +493,42 @@ struct ContentView: View {
                         .padding(.horizontal, 12)
                         .padding(.vertical, 5)
                         .liquidGlass(active: true, tint: .red)
+                    } else if let pose = activePose {
+                        // Active AI Pose Coach instruction banner with 1-tap dismiss
+                        HStack(spacing: 6) {
+                            Image(systemName: "figure.stand")
+                                .font(.system(size: 10.5, weight: .bold))
+                                .foregroundStyle(goldTint)
+                            Text("\(pose.title): \(pose.tip)")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .lineLimit(2)
+                            Spacer(minLength: 4)
+                            Button {
+                                withAnimation(.easeOut(duration: 0.16)) { activePose = nil }
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.system(size: 15))
+                                    .foregroundStyle(.white.opacity(0.75))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6)
+                        .liquidGlassPanel(cornerRadius: 14)
+                        .padding(.horizontal, 10)
+                    } else {
+                        // Isolated Live AI Scene + LUT Advisor HUD (zero main-view re-render overhead!)
+                        AIDirectorBannerView(
+                            aiDirector: camera.aiDirector,
+                            camera: camera,
+                            onOpenPoseCoach: { showPoseSheet = true }
+                        )
+                        .padding(.horizontal, 10)
                     }
                     Spacer()
                 }
                 .frame(width: frameSize.width, height: frameSize.height)
-                .allowsHitTesting(false)
 
                 // Shutter Flash
                 if shutterFlash {
@@ -564,14 +613,14 @@ struct ContentView: View {
                         }
                     }
 
-                    // Hold-to-Compare Original vs LUT Pill (left-aligned cleanly above centered Zoom Dial)
-                    if camera.selectedLUT.fileName != nil || camera.logProfile != .off {
-                        HStack {
-                            Text(camera.isComparingOriginal ? "ẢNH GỐC" : "GIỮ SO SÁNH")
+                    // Hold-to-Compare Original vs LUT Pill + AI Pose Coach Quick Button
+                    HStack(spacing: 8) {
+                        if camera.selectedLUT.fileName != nil || camera.logProfile != .off {
+                            Text(camera.isComparingOriginal ? "ẢNH GỐC" : "SO SÁNH")
                                 .font(.system(size: 8.5, weight: .black, design: .rounded))
                                 .foregroundStyle(camera.isComparingOriginal ? .black : .white.opacity(0.92))
                                 .padding(.horizontal, 9)
-                                .frame(height: 24)
+                                .frame(height: 25)
                                 .liquidGlass(active: camera.isComparingOriginal, tint: goldTint)
                                 .gesture(
                                     DragGesture(minimumDistance: 0)
@@ -585,10 +634,29 @@ struct ContentView: View {
                                             camera.isComparingOriginal = false
                                         }
                                 )
-                            Spacer()
                         }
-                        .padding(.horizontal, 10)
+
+                        Spacer()
+
+                        // AI Pose Coach Quick Toggle
+                        Button {
+                            showPoseSheet = true
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: activePose != nil ? "figure.stand.line.dotted.figure.stand" : "figure.stand")
+                                    .font(.system(size: 10, weight: .bold))
+                                Text(activePose != nil ? "Đang dẫn dáng" : "Gợi ý dáng")
+                                    .font(.system(size: 9, weight: .black, design: .rounded))
+                            }
+                            .foregroundStyle(activePose != nil ? .black : .white.opacity(0.92))
+                            .padding(.horizontal, 9)
+                            .frame(height: 25)
+                            .liquidGlass(active: activePose != nil, tint: goldTint)
+                        }
+                        .buttonStyle(.plain)
                     }
+                    .padding(.horizontal, 10)
 
                     // Centered Floating Liquid Glass Swipe-to-Zoom Ruler Wheel
                     if !camera.isUsingFrontCamera {

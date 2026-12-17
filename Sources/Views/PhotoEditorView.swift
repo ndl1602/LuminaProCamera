@@ -22,6 +22,8 @@ struct PhotoEditorView: View {
     @State private var filmLook = FilmLook()
     @State private var frameStyle: FrameStyle = .none
     @State private var dateStampEnabled = false
+    @State private var aiAutoAdjustEnabled = false
+    @State private var isRunningAI = false
     @State private var activeTab: EditorTab = .lut
     @State private var isComparingOriginal = false
     @State private var isSaving = false
@@ -67,11 +69,33 @@ struct PhotoEditorView: View {
 
                         Spacer()
 
+                        // 1-Tap On-Device AI Auto-Enhance (Auto Exposure/WB + Smart Scene LUT!)
+                        Button {
+                            runAIAutoEnhance()
+                        } label: {
+                            HStack(spacing: 3.5) {
+                                if isRunningAI {
+                                    ProgressView().scaleEffect(0.7).tint(.black)
+                                } else {
+                                    Image(systemName: "sparkles")
+                                        .font(.system(size: 11, weight: .bold))
+                                }
+                                Text(aiAutoAdjustEnabled ? "AI ĐÃ CHỈNH" : "AI Tự Chỉnh")
+                                    .font(.system(size: 10.5, weight: .black, design: .rounded))
+                            }
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 10)
+                            .frame(height: 30)
+                            .liquidGlass(active: true, tint: aiAutoAdjustEnabled ? Color(hex: "#32ADE6") : goldTint)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isRunningAI)
+
                         // Hold-to-Compare Before / After
-                        Text(isComparingOriginal ? "ẢNH GỐC" : "GIỮ SO SÁNH")
-                            .font(.system(size: 10, weight: .black, design: .rounded))
+                        Text(isComparingOriginal ? "ẢNH GỐC" : "SO SÁNH")
+                            .font(.system(size: 9.5, weight: .black, design: .rounded))
                             .foregroundStyle(isComparingOriginal ? .black : .white.opacity(0.9))
-                            .padding(.horizontal, 11)
+                            .padding(.horizontal, 9)
                             .frame(height: 30)
                             .liquidGlass(active: isComparingOriginal, tint: goldTint)
                             .gesture(
@@ -380,6 +404,32 @@ struct PhotoEditorView: View {
         }
     }
 
+    private func runAIAutoEnhance() {
+        guard !isRunningAI, let base = workBaseImage, let cg = base.cgImage else { return }
+        isRunningAI = true
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            let ci = CIImage(cgImage: cg)
+            let result = AIDirectorEngine.analyzePhotoForAutoEnhance(ciImage: ci, library: library)
+            DispatchQueue.main.async {
+                self.aiAutoAdjustEnabled = true
+                self.selectedLUT = result.recommendedLUT
+                self.lutIntensity = result.recommendedIntensity
+                self.toneStyle = result.suggestedTone
+                self.filmLook = result.suggestedFilm
+                self.isRunningAI = false
+                self.statusMessage = result.summaryText
+                self.schedulePreviewRender()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) {
+                    if self.statusMessage == result.summaryText {
+                        self.statusMessage = nil
+                    }
+                }
+            }
+        }
+    }
+
     private func schedulePreviewRender() {
         renderTask?.cancel()
         guard let base = workBaseImage else { return }
@@ -390,6 +440,7 @@ struct PhotoEditorView: View {
         let film = filmLook
         let frame = frameStyle
         let stamp = dateStampEnabled
+        let useAIAuto = aiAutoAdjustEnabled
         let captureDate = asset?.creationDate ?? Date()
 
         renderTask = Task.detached(priority: .userInitiated) {
@@ -403,6 +454,7 @@ struct PhotoEditorView: View {
                 film: film,
                 frame: frame,
                 dateStamp: stamp,
+                applyAIAuto: useAIAuto,
                 date: captureDate
             )
             if Task.isCancelled { return }
@@ -421,6 +473,7 @@ struct PhotoEditorView: View {
         let film = filmLook
         let frame = frameStyle
         let stamp = dateStampEnabled
+        let useAIAuto = aiAutoAdjustEnabled
         let captureDate = asset?.creationDate ?? Date()
 
         DispatchQueue.global(qos: .userInitiated).async {
@@ -439,6 +492,7 @@ struct PhotoEditorView: View {
                 film: film,
                 frame: frame,
                 dateStamp: stamp,
+                applyAIAuto: useAIAuto,
                 date: captureDate
             )
 
@@ -476,12 +530,16 @@ struct PhotoEditorView: View {
         film: FilmLook,
         frame: FrameStyle,
         dateStamp: Bool,
+        applyAIAuto: Bool,
         date: Date
     ) -> UIImage {
         var resultImage = source
 
         if let cg = source.cgImage {
-            let ciInput = CIImage(cgImage: cg)
+            var ciInput = CIImage(cgImage: cg)
+            if applyAIAuto {
+                ciInput = AIDirectorEngine.applyCoreImageAutoAdjustments(to: ciInput)
+            }
             let parsed = library.parsedLUT(for: preset)
             let processed = pipeline.process(
                 image: ciInput,

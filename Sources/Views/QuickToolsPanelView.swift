@@ -15,9 +15,22 @@ struct QuickToolsPanelView: View {
                     .font(.system(size: 10, weight: .black, design: .rounded))
                     .foregroundStyle(.white.opacity(0.7))
                 Spacer()
-                Text("NDLPro Cam v3.0")
-                    .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(goldTint.opacity(0.85))
+                Button {
+                    camera.aiDirector.isEnabled.toggle()
+                    if !camera.aiDirector.isEnabled { camera.aiDirector.reset() }
+                    camera.showToast(camera.aiDirector.isEnabled ? "Trợ lý AI gợi ý LUT & Bố cục: BẬT" : "Trợ lý AI: TẮT")
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 9.5, weight: .bold))
+                        Text(camera.aiDirector.isEnabled ? "AI: BẬT" : "AI: Tắt")
+                            .font(.system(size: 9.5, weight: .black, design: .rounded))
+                    }
+                    .foregroundStyle(camera.aiDirector.isEnabled ? .black : .white.opacity(0.75))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .liquidGlass(active: camera.aiDirector.isEnabled, tint: Color(hex: "#32ADE6"))
+                }
             }
 
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {

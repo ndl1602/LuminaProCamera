@@ -108,6 +108,7 @@ final class CameraManager: NSObject, ObservableObject {
     // MARK: - Core Engines
     let pipeline = ImagePipeline()
     let portraitEngine = PortraitEngine()
+    let aiDirector = AIDirectorEngine()
     let lutLibrary = LUTLibrary()
     var onFrameRendered: ((CIImage) -> Void)?
 
@@ -543,6 +544,14 @@ final class CameraManager: NSObject, ObservableObject {
                 self.photoOutput.isAppleProRAWEnabled = true
             }
 
+            // Enable iPhone 15 Pro Hardware LiDAR + Dual-Camera Depth & Hair Matte Delivery!
+            if self.photoOutput.isDepthDataDeliverySupported {
+                self.photoOutput.isDepthDataDeliveryEnabled = true
+            }
+            if self.photoOutput.isPortraitEffectsMatteDeliverySupported {
+                self.photoOutput.isPortraitEffectsMatteDeliveryEnabled = true
+            }
+
             self.session.commitConfiguration()
             self.session.startRunning()
 
@@ -605,6 +614,8 @@ final class CameraManager: NSObject, ObservableObject {
                     conn.isVideoMirrored = nextFront && self.mirrorFrontCamera
                 }
             }
+            self.photoOutput.isDepthDataDeliveryEnabled = self.photoOutput.isDepthDataDeliverySupported
+            self.photoOutput.isPortraitEffectsMatteDeliveryEnabled = self.photoOutput.isPortraitEffectsMatteDeliverySupported
             self.session.commitConfiguration()
 
             DispatchQueue.main.async {
@@ -1045,11 +1056,26 @@ final class CameraManager: NSObject, ObservableObject {
                 settings.flashMode = flash
             }
 
-            // 48MP when supported & selected
-            if quality == .heif48 || quality == .proRAW {
+            // Enable True Hardware LiDAR/Depth Map + Portrait Hair Matte in Portrait Mode (native 12MP)
+            let wantHardwareDepth = (self.captureMode == .portrait && quality != .proRAW && self.photoOutput.isDepthDataDeliveryEnabled)
+            if wantHardwareDepth {
+                let supported = self.currentDevice?.activeFormat.supportedMaxPhotoDimensions ?? []
+                if let safe12MP = supported.filter({ $0.width <= 4032 && $0.height <= 3024 }).max(by: { ($0.width * $0.height) < ($1.width * $1.height) }) {
+                    settings.maxPhotoDimensions = safe12MP
+                }
+                settings.isDepthDataDeliveryEnabled = true
+                settings.embedsDepthDataInPhoto = true
+                if self.photoOutput.isPortraitEffectsMatteDeliveryEnabled {
+                    settings.isPortraitEffectsMatteDeliveryEnabled = true
+                    settings.embedsPortraitEffectsMatteInPhoto = true
+                }
+            } else if quality == .heif48 || quality == .proRAW {
                 settings.maxPhotoDimensions = self.photoOutput.maxPhotoDimensions
             } else {
-                settings.maxPhotoDimensions = CMVideoDimensions(width: 4032, height: 3024)
+                let supported = self.currentDevice?.activeFormat.supportedMaxPhotoDimensions ?? []
+                if let safe12MP = supported.filter({ $0.width <= 4032 && $0.height <= 3024 }).max(by: { ($0.width * $0.height) < ($1.width * $1.height) }) {
+                    settings.maxPhotoDimensions = safe12MP
+                }
             }
             settings.photoQualityPrioritization = .quality
 
@@ -1145,6 +1171,11 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapture
             portraitEngine.updateLiveMaskAsync(from: pixelBuffer) { [weak self] detected in
                 self?.portraitSubjectDetected = detected
             }
+        }
+
+        // Non-blocking on-device Neural Engine AI Director (Scene + LUT Advisor + Face Framing Coach)
+        if !recordingNow {
+            aiDirector.analyzeLiveFrame(pixelBuffer: pixelBuffer, isPortraitMode: isPortrait)
         }
 
         let liveBokehClosure: ((CIImage) -> CIImage)? = (isPortrait && !compareOrig)
@@ -1313,7 +1344,12 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
             guard let self else { return }
             let captureBokehClosure: ((CIImage) -> CIImage)? = isPortrait
                 ? { img in
-                    self.portraitEngine.renderCapturedPortraitBokeh(image: img, fStop: fStop, style: lensStyle)
+                    self.portraitEngine.renderCapturedPortraitBokeh(
+                        image: img,
+                        photoFileData: fileData,
+                        fStop: fStop,
+                        style: lensStyle
+                    )
                 }
                 : nil
 
