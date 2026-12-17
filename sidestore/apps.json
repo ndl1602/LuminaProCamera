@@ -17,6 +17,15 @@
       "category": "photo-video",
       "versions": [
         {
+          "version": "3.4.0",
+          "buildVersion": "14",
+          "date": "2026-12-17T23:32:43Z",
+          "localizedDescription": "Merge branch 'main' of https://github.com/ndl1602/LuminaProCamera",
+          "downloadURL": "https://github.com/ndl1602/LuminaProCamera/releases/download/v3.4.0/NDLProCam.ipa",
+          "size": 6249770,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "3.3.0",
           "buildVersion": "13",
           "date": "2026-12-17T14:14:03Z",
@@ -95,15 +104,6 @@
           "localizedDescription": "Merge branch 'main' of https://github.com/ndl1602/LuminaProCamera",
           "downloadURL": "https://github.com/ndl1602/LuminaProCamera/releases/download/v2.1.0/NDLProCam.ipa",
           "size": 5989737,
-          "minOSVersion": "17.0"
-        },
-        {
-          "version": "2.0.0",
-          "buildVersion": "4",
-          "date": "2026-12-15T16:26:04Z",
-          "localizedDescription": "v2.0.0 NDLPro Cam: add copyright (Nguyen Duc Luong) & use fast macos-15-intel runner",
-          "downloadURL": "https://github.com/ndl1602/LuminaProCamera/releases/download/v2.0.0/NDLProCam.ipa",
-          "size": 6291833,
           "minOSVersion": "17.0"
         }
       ],
