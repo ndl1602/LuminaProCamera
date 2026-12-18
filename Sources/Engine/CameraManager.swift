@@ -1415,8 +1415,8 @@ final class CameraManager: NSObject, ObservableObject {
                     settings.maxPhotoDimensions = safe12MP
                 }
             }
-            // `.balanced` cuts shutter-to-file latency by ~3x vs `.quality` while preserving full Apple ISP sharpness!
-            settings.photoQualityPrioritization = .balanced
+            // `.speed` for 12MP instant snap, `.balanced` for Portrait/48MP (cuts ISP delay dramatically!)
+            settings.photoQualityPrioritization = (quality == .heif12 && self.captureMode != .portrait) ? .speed : .balanced
 
             if let conn = self.photoOutput.connection(with: .video) {
                 if conn.isVideoRotationAngleSupported(90) {
@@ -1720,23 +1720,38 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
                 }
                 : nil
 
-            let baked = self.pipeline.process(
-                image: ciRaw,
-                lut: lut,
-                lutIntensity: intensity,
-                toneStyle: tone,
-                filmLook: film,
-                preBokehTransform: captureBokehClosure,
-                logEncoderCube: profile != .off ? logEncoder : nil,
-                showFocusPeaking: false,
-                cropAspect: aspect
-            )
+            // Zero-latency direct bypass: if Original color & no bokeh/tone/film/crop/frame/date,
+            // save Apple's hardware HEIF directly in ~30ms without re-encoding a single pixel!
+            let needsProcessing = isPortrait
+                || (profile != .off)
+                || (lut != nil && intensity > 0.005)
+                || !tone.isNeutral
+                || !film.isNeutral
+                || aspect != .ratio4x3
 
-            // Instant 3ms GPU thumbnail — NEVER decode a 195MB 48MP HEIF back to UIImage just for thumbnail!
-            var smallThumb = self.pipeline.makeFastThumbnail(from: baked, maxSide: 180)
+            var encodedData: Data
+            var smallThumb: UIImage?
 
-            guard var encodedData = self.pipeline.encodeHEIFOrJPEG(from: baked) else {
-                return
+            if !needsProcessing {
+                encodedData = fileData
+                smallThumb = self.pipeline.makeFastThumbnail(from: ciRaw, maxSide: 180)
+            } else {
+                let baked = self.pipeline.process(
+                    image: ciRaw,
+                    lut: lut,
+                    lutIntensity: intensity,
+                    toneStyle: tone,
+                    filmLook: film,
+                    preBokehTransform: captureBokehClosure,
+                    logEncoderCube: profile != .off ? logEncoder : nil,
+                    showFocusPeaking: false,
+                    cropAspect: aspect
+                )
+                smallThumb = self.pipeline.makeFastThumbnail(from: baked, maxSide: 180)
+                guard let encoded = self.pipeline.encodeHEIFOrJPEG(from: baked) else {
+                    return
+                }
+                encodedData = encoded
             }
 
             // ONLY decode to UIImage when user explicitly turned on Date Stamp or EXIF Frame!

@@ -89,6 +89,14 @@ final class PortraitEngine {
         lock.unlock()
     }
 
+    /// True when the user explicitly tapped a focus point recently (so we override Apple's default focus rect).
+    var hasRecentManualFocus: Bool {
+        lock.lock()
+        let active = (manualFocusTopLeft != nil && (CACurrentMediaTime() - manualFocusSetTime) < 18.0)
+        lock.unlock()
+        return active
+    }
+
     /// Returns the active focus point in CoreImage bottom-left normalized coordinates (0...1).
     func activeFocusRectCoreImage() -> CGRect {
         let pt = activeFocusTopLeft()
@@ -523,15 +531,19 @@ final class PortraitEngine {
         let focusRect = focusRectNormalized ?? activeFocusRectCoreImage()
 
         // 1. GOLD STANDARD: Apple's Official `CIContext.depthBlurEffectFilter(forImageData:options:)`
-        // Automatically loads iPhone 15 Pro's LiDAR/Stereo Disparity + Portrait Effects Matte +
-        // Semantic Hair/Skin/Teeth Mattes + Camera Calibration Intrinsics — 100% native iPhone Portrait quality!
+        // CRITICAL: Pass `[CIImageOption.applyOrientationProperty: true]` + auto-align check so the
+        // portrait output NEVER gets cropped by a landscape-vs-portrait orientation mismatch!
         if let data = photoFileData,
-           let officialFilter = ciContext.depthBlurEffectFilter(forImageData: data, options: nil) {
+           let officialFilter = ciContext.depthBlurEffectFilter(
+               forImageData: data,
+               options: [CIImageOption.applyOrientationProperty: true]
+           ) {
             let effectiveAperture = Float(max(1.4, min(16.0, fStop / max(0.85, style.blurMultiplier))))
             if officialFilter.inputKeys.contains("inputAperture") {
                 officialFilter.setValue(effectiveAperture, forKey: "inputAperture")
             }
-            if officialFilter.inputKeys.contains("inputFocusRect") {
+            // Only override Apple's native neural focus rect when the user explicitly tapped a subject!
+            if hasRecentManualFocus, officialFilter.inputKeys.contains("inputFocusRect") {
                 let focusVec = CIVector(
                     x: focusRect.minX,
                     y: focusRect.minY,
@@ -540,8 +552,17 @@ final class PortraitEngine {
                 )
                 officialFilter.setValue(focusVec, forKey: "inputFocusRect")
             }
-            if let out = officialFilter.outputImage?.cropped(to: extent) {
-                return out
+            if let out = officialFilter.outputImage {
+                let mainIsPortrait = extent.height > extent.width
+                let outIsLandscape = out.extent.width > out.extent.height
+                let aligned = (mainIsPortrait && outIsLandscape) ? out.oriented(.right) : out
+                let translated = aligned.transformed(
+                    by: CGAffineTransform(
+                        translationX: extent.origin.x - aligned.extent.origin.x,
+                        y: extent.origin.y - aligned.extent.origin.y
+                    )
+                )
+                return translated.cropped(to: extent)
             }
         }
 
