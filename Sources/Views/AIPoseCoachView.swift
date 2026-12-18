@@ -10,6 +10,8 @@ enum PoseCategory: String, CaseIterable, Identifiable {
     case sunBeach = "Nắng & Biển"
     case men = "Nam tính"
     case couple = "Cặp đôi"
+    case carBike = "Ô tô & Xe"
+    case aoDai = "Áo dài & Thơ"
 
     var id: String { rawValue }
 }
@@ -253,6 +255,220 @@ struct PoseGuideItem: Identifiable, Equatable {
             recommendedFocal: .mm48,
             recommendedLUTID: "ethereal_white_wedding",
             silhouette: .coupleClose
+        ),
+
+        // MARK: Toàn thân mở rộng (+4)
+        PoseGuideItem(
+            id: "pose_crosswalk_stride",
+            title: "Sải bước qua vạch sang đường",
+            category: .fullBody,
+            tip: "Sải bước dài tự tin trên vạch trắng sang đường, đánh tay nhẹ, đầu hơi ngoảnh sang bên.",
+            cameraAngleTip: "Ngồi thấp 28mm–35mm chụp chếch ngang phố để lấy trọn chiều sâu vạch kẻ đường.",
+            recommendedFocal: .mm35,
+            recommendedLUTID: "shibuya_street_cool",
+            silhouette: .walkingCandid
+        ),
+        PoseGuideItem(
+            id: "pose_mirror_ootd",
+            title: "Chụp OOTD trước gương / cửa kính",
+            category: .fullBody,
+            tip: "Đứng nghiêng 30°, 1 chân bước lên trước, điện thoại che nhẹ 1/3 dưới khuôn mặt.",
+            cameraAngleTip: "Dùng 24mm giữ đường thẳng khung gương song song 2 mép màn hình.",
+            recommendedFocal: .mm24,
+            recommendedLUTID: "ootd_crisp_neutral",
+            silhouette: .standingFull
+        ),
+        PoseGuideItem(
+            id: "pose_wall_leg_up",
+            title: "Tựa lưng tường co 1 chân phong cách",
+            category: .fullBody,
+            tip: "Dựa nhẹ lưng vào tường gạch/bê tông, co 1 bàn chân tựa lên tường, 2 tay buông tự nhiên.",
+            cameraAngleTip: "Chụp 35mm từ góc thấp hơn ngực để kéo dài tỷ lệ đôi chân.",
+            recommendedFocal: .mm35,
+            recommendedLUTID: "nyc_concrete_35",
+            silhouette: .coolStreet
+        ),
+        PoseGuideItem(
+            id: "pose_staircase_dress",
+            title: "Xoay nhẹ chân váy trên cầu thang",
+            category: .fullBody,
+            tip: "Bước lên 2 bậc thang rồi xoay nhẹ người, tay giữ tà váy tạo độ bay bồng bềnh.",
+            cameraAngleTip: "Đặt máy dưới chân cầu thang hướng lên góc 24mm–28mm.",
+            recommendedFocal: .mm28,
+            recommendedLUTID: "seoul_milk_tea",
+            silhouette: .stairsLowAngle
+        ),
+
+        // MARK: Chân dung mở rộng (+4)
+        PoseGuideItem(
+            id: "pose_douyin_hair_tuck",
+            title: "Vén tóc qua tai kiểu Douyin",
+            category: .portrait,
+            tip: "Một tay nhẹ nhàng vén lọn tóc mai ra sau tai, mắt nhìn mơ màng vào camera, nghiêng đầu 10°.",
+            cameraAngleTip: "Bật CHÂN DUNG 77mm f/1.8, dùng màu 'Douyin Glass Skin' cho da sáng trong.",
+            recommendedFocal: .mm77,
+            recommendedLUTID: "douyin_glass_skin",
+            silhouette: .handOnChin
+        ),
+        PoseGuideItem(
+            id: "pose_flower_frame",
+            title: "Cầm bó hoa / nhánh hoa che góc mặt",
+            category: .portrait,
+            tip: "Đưa bó hoa hoặc 1 cành hoa gần má, mắt nhìn xuyên qua tán lá hoặc mỉm cười nhẹ.",
+            cameraAngleTip: "Đặt 1 bông hoa mờ ngay sát ống kính làm tiền cảnh bokeh, chụp 48mm–77mm.",
+            recommendedFocal: .mm77,
+            recommendedLUTID: "sakura_spring_skin",
+            silhouette: .coffeeHalfFace
+        ),
+        PoseGuideItem(
+            id: "pose_sunglasses_drop",
+            title: "Kéo nhẹ kính râm nhìn qua gọng",
+            category: .portrait,
+            tip: "Dùng 1 ngón tay đẩy nhẹ gọng kính râm xuống sống mũi, ánh mắt sắc nhìn thẳng ống kính.",
+            cameraAngleTip: "Chụp bán thân 48mm ngoài trời nắng, dùng màu 'iPhone 18 Rose Gold' hoặc 'Leica SL3'.",
+            recommendedFocal: .mm48,
+            recommendedLUTID: "iphone18_rose_gold",
+            silhouette: .halfBodyTurn
+        ),
+        PoseGuideItem(
+            id: "pose_window_shadow",
+            title: "Ánh nắng rọi qua rèm cửa (Cinematic)",
+            category: .portrait,
+            tip: "Đứng nghiêng gần cửa sổ để vệt nắng chiếu chéo qua mắt và sống mũi, mắt nhắm hờ hoặc nhìn xa.",
+            cameraAngleTip: "Vuốt giảm -0.4 EV để nền tối sâu, nổi bật hoàn toàn vệt nắng trên khuôn mặt.",
+            recommendedFocal: .mm48,
+            recommendedLUTID: "cantonese_film_girl",
+            silhouette: .halfBodyTurn
+        ),
+
+        // MARK: Quán Cafe mở rộng (+3)
+        PoseGuideItem(
+            id: "pose_cafe_overhead_table",
+            title: "Tạo dáng cạnh bàn bánh & trà",
+            category: .cafe,
+            tip: "Ngồi xoay chéo thân 45°, một tay cầm thìa/nĩa nhỏ gần đĩa bánh, cười nhẹ hướng camera.",
+            cameraAngleTip: "Chụp góc hơi cao từ trên xuống 30° với tiêu cự 35mm để thấy trọn bàn đẹp.",
+            recommendedFocal: .mm35,
+            recommendedLUTID: "minimalist_white_cafe",
+            silhouette: .cafeSeated
+        ),
+        PoseGuideItem(
+            id: "pose_cafe_outdoor_chair",
+            title: "Ngồi ghế vỉa hè bắt chéo chân chill",
+            category: .cafe,
+            tip: "Ngả lưng thoải mái vào ghế cafe ngoài trời, bắt chéo chân hướng về camera để chân trông dài hơn.",
+            cameraAngleTip: "Dùng 28mm–35mm ngang tầm bàn, chọn 'Matcha & Wood' hoặc 'Sài Gòn Cafe Sáng'.",
+            recommendedFocal: .mm35,
+            recommendedLUTID: "matcha_wood_warmth",
+            silhouette: .stairsLowAngle
+        ),
+        PoseGuideItem(
+            id: "pose_cafe_cheers_pov",
+            title: "Cụng ly góc nhìn người yêu (POV)",
+            category: .cafe,
+            tip: "Người đối diện giơ ly nước hướng về camera như đang cụng ly hẹn hò, cười tít mắt cực tình.",
+            cameraAngleTip: "Chụp 24mm–28mm, chạm lấy nét vào khuôn mặt để ly nước phía trước mờ ảo tự nhiên.",
+            recommendedFocal: .mm28,
+            recommendedLUTID: "seoul_bakery_cream",
+            silhouette: .coffeeHalfFace
+        ),
+
+        // MARK: Nắng & Biển mở rộng (+2)
+        PoseGuideItem(
+            id: "pose_beach_hat_back",
+            title: "Đội nón cói quay lưng nhìn ra biển",
+            category: .sunBeach,
+            tip: "Một tay giữ nhẹ vành mũ cói tránh gió bay, quay lưng hướng biển xanh rồi nghiêng nhẹ góc mặt.",
+            cameraAngleTip: "Chụp 35mm lấy 2/3 trời và biển, dùng 'Côn Đảo Xanh Ngọc' hoặc 'Maldives Aqua'.",
+            recommendedFocal: .mm35,
+            recommendedLUTID: "condao_emerald_bay",
+            silhouette: .lookBackOverShoulder
+        ),
+        PoseGuideItem(
+            id: "pose_sunset_silhouette",
+            title: "Chụp ngược sáng bóng đen hoàng hôn",
+            category: .sunBeach,
+            tip: "Đứng nghiêng để lộ đường nét khuôn mặt & dáng người rõ ràng trước mặt trời đang lặn.",
+            cameraAngleTip: "Vuốt giảm -1.2 EV để bầu trời rực cam đỏ và bóng người đen sắc nét đầy nghệ thuật.",
+            recommendedFocal: .mm48,
+            recommendedLUTID: "vungtau_golden_coast",
+            silhouette: .beachOpenArms
+        ),
+
+        // MARK: Nam tính mở rộng (+2)
+        PoseGuideItem(
+            id: "pose_men_jacket_shoulder",
+            title: "Vắt áo khoác lên vai bước đi",
+            category: .men,
+            tip: "Dùng 1 tay vắt áo khoác nhẹ qua vai, tay kia đút túi quần, bước chậm nhìn thẳng đầy tự tin.",
+            cameraAngleTip: "Dùng 35mm–48mm, bật 'Urban Olive' hoặc 'Leica SL3 Classic' siêu nam tính.",
+            recommendedFocal: .mm48,
+            recommendedLUTID: "urban_olive_grit",
+            silhouette: .walkingCandid
+        ),
+        PoseGuideItem(
+            id: "pose_men_night_neon",
+            title: "Chân dung đêm phố đèn Neon",
+            category: .men,
+            tip: "Đứng gần biển hiệu sáng đèn để ánh đèn chiếu ven 1 bên mặt, tựa lan can nhìn xa xăm.",
+            cameraAngleTip: "Bật CHÂN DUNG 48mm f/1.8 để đèn phố phía sau hóa thành bokeh tròn lung linh.",
+            recommendedFocal: .mm48,
+            recommendedLUTID: "tokyo_midnight_cyan",
+            silhouette: .balconyLean
+        ),
+
+        // MARK: Ô tô & Xe (+3)
+        PoseGuideItem(
+            id: "pose_car_lean_door",
+            title: "Tựa cửa / nắp capo xe sang trọng",
+            category: .carBike,
+            tip: "Tựa nhẹ hông vào cánh cửa hoặc đầu xe, khoanh tay hoặc 1 tay chạm kính râm, chân bắt chéo.",
+            cameraAngleTip: "Chụp góc 3/4 đầu xe với 28mm–35mm để thấy trọn dáng xe và người cực ngầu.",
+            recommendedFocal: .mm35,
+            recommendedLUTID: "leica_sl3_classic",
+            silhouette: .coolStreet
+        ),
+        PoseGuideItem(
+            id: "pose_car_inside_window",
+            title: "Ngồi trong xe nhìn ra cửa kính",
+            category: .carBike,
+            tip: "Hạ kính xe xuống, tựa khuỷu tay lên thành cửa, nghiêng mặt hứng nắng chiều chiếu vào xe.",
+            cameraAngleTip: "Đứng ngoài chụp qua khung cửa kính ở 48mm f/2.0 tạo khung tự nhiên siêu điện ảnh.",
+            recommendedFocal: .mm48,
+            recommendedLUTID: "warm_apricot_glow",
+            silhouette: .cafeSeated
+        ),
+        PoseGuideItem(
+            id: "pose_motorbike_trip",
+            title: "Phượt xe máy / Vespa giữa phố núi",
+            category: .carBike,
+            tip: "Ngồi thẳng lưng trên yên xe, 1 chân chống đất duỗi thẳng, tay đặt nhẹ lên ghi-đông quay mặt cười.",
+            cameraAngleTip: "Dùng 24mm–28mm lấy cả cung đường và mây núi phía sau (Đà Lạt / Tây Bắc).",
+            recommendedFocal: .mm28,
+            recommendedLUTID: "taybac_cloud_hunt",
+            silhouette: .stairsLowAngle
+        ),
+
+        // MARK: Áo dài & Thơ (+2)
+        PoseGuideItem(
+            id: "pose_aodai_lotus",
+            title: "Áo dài nghiêng nón lá dịu dàng",
+            category: .aoDai,
+            tip: "Đứng xoay thân 45° tôn đường cong tà áo dài, tay cầm nhẹ vành nón lá đặt ngang hông hoặc vai.",
+            cameraAngleTip: "Chụp 48mm–77mm f/2.0, dùng 'Huế Cố Đô Trầm' hoặc 'Kyoto Porcelain' cực mềm mại.",
+            recommendedFocal: .mm48,
+            recommendedLUTID: "hue_imperial_calm",
+            silhouette: .standingFull
+        ),
+        PoseGuideItem(
+            id: "pose_aodai_walk_temple",
+            title: "Thướt tha bước đi giữa phố cổ",
+            category: .aoDai,
+            tip: "Bước chậm nhẹ nhàng, 1 tay nâng khẽ vạt tà áo dài trước, đầu hơi cúi e ấp rồi mỉm cười.",
+            cameraAngleTip: "Đặt chủ thể ở vạch 1/3 khung hình 35mm, lấy tường vàng phố cổ làm hậu cảnh.",
+            recommendedFocal: .mm35,
+            recommendedLUTID: "champagne_backlit",
+            silhouette: .walkingCandid
         )
     ]
 }

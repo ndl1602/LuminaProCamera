@@ -38,7 +38,7 @@ enum LUTCategory: String, CaseIterable, Identifiable, Codable {
 
     var guideHint: String {
         switch self {
-        case .all: return "148 bộ màu đầy đủ mọi thể loại + LUT tự nhập"
+        case .all: return "220 bộ màu đầy đủ mọi thể loại + LUT tự nhập"
         case .portrait: return "Chụp người: da trắng hồng, da sứ, ngược nắng, studio Hàn/Nhật"
         case .vietnam: return "Bản sắc Việt: Hà Nội, Sài Gòn, Đà Lạt, Hội An, Phú Quốc, Hà Giang"
         case .sky: return "Chụp trời mây xanh trong, biển ngọc, núi rừng & du lịch"

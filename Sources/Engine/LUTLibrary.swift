@@ -4,9 +4,14 @@ import SwiftUI
 /// Manages 148+ built-in categorized 3D LUTs across 12 Vietnamese photography & cinema genres,
 /// 8 mathematical Cinema Log Encoder/De-Log cubes, custom `.cube` imports, and Recipes.
 final class LUTLibrary: ObservableObject {
-    @Published var presets: [LUTPreset] = []
+    @Published var presets: [LUTPreset] = [] {
+        didSet { rebuildGenreCache() }
+    }
     @Published var recipes: [CameraRecipe] = []
     @Published var favoriteIDs: Set<String> = []
+
+    private var cachedPresetsByGenre: [LUTCategory: [LUTPreset]] = [:]
+    private var cachedCountsByGenre: [LUTCategory: Int] = [:]
 
     private let recipesKey = "NDLProCam.SavedRecipes.v2_1"
     private let customLUTsKey = "NDLProCam.CustomLUTs.v2_1"
@@ -16,13 +21,22 @@ final class LUTLibrary: ObservableObject {
         loadAll()
     }
 
-    func presets(for genre: LUTCategory, searchText: String = "") -> [LUTPreset] {
-        let base: [LUTPreset]
-        if genre == .all {
-            base = presets
-        } else {
-            base = presets.filter { $0.id == "none" || $0.genre == genre }
+    private func rebuildGenreCache() {
+        var byGenre: [LUTCategory: [LUTPreset]] = [:]
+        var counts: [LUTCategory: Int] = [:]
+        byGenre[.all] = presets
+        counts[.all] = max(0, presets.count - 1)
+        for genre in LUTCategory.allCases where genre != .all {
+            let list = presets.filter { $0.id == "none" || $0.genre == genre }
+            byGenre[genre] = list
+            counts[genre] = max(0, list.count - 1)
         }
+        cachedPresetsByGenre = byGenre
+        cachedCountsByGenre = counts
+    }
+
+    func presets(for genre: LUTCategory, searchText: String = "") -> [LUTPreset] {
+        let base = cachedPresetsByGenre[genre] ?? presets
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !q.isEmpty else { return base }
         return base.filter {
@@ -34,8 +48,7 @@ final class LUTLibrary: ObservableObject {
     }
 
     func count(for genre: LUTCategory) -> Int {
-        if genre == .all { return max(0, presets.count - 1) }
-        return presets.filter { $0.genre == genre }.count
+        cachedCountsByGenre[genre] ?? 0
     }
 
     func toggleFavorite(_ preset: LUTPreset) {

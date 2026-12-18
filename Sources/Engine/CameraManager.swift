@@ -462,69 +462,127 @@ final class CameraManager: NSObject, ObservableObject {
         sessionQueue.async { [weak self] in
             guard let self, let device = self.currentDevice else { return }
 
-            let targetPreset: AVCaptureSession.Preset
-            if mode == .photo || mode == .portrait {
-                targetPreset = .photo
-            } else if res == .uhd4K, self.session.canSetSessionPreset(.hd4K3840x2160) {
-                targetPreset = .hd4K3840x2160
-            } else {
-                targetPreset = .hd1920x1080
-            }
-
             self.session.beginConfiguration()
-            if self.session.sessionPreset != targetPreset, self.session.canSetSessionPreset(targetPreset) {
-                self.session.sessionPreset = targetPreset
-            }
-            // Only keep hardware Depth Delivery & live LiDAR/Stereo depth streaming enabled in Portrait mode
-            // (keeps 4K 60fps video pipeline 100% unthrottled!)
-            let enableDepth = (mode == .portrait && self.photoOutput.isDepthDataDeliverySupported)
-            self.photoOutput.isDepthDataDeliveryEnabled = enableDepth
-            self.photoOutput.isPortraitEffectsMatteDeliveryEnabled = enableDepth && self.photoOutput.isPortraitEffectsMatteDeliverySupported
-            self.configureDepthConnection(enabled: mode == .portrait, mirrored: self.isUsingFrontCamera && self.mirrorFrontCamera)
-            self.session.commitConfiguration()
 
-            var hwAppleLog = false
-            do {
-                try device.lockForConfiguration()
-
-                if mode == .portrait {
+            if mode == .portrait, let depthFormat = self.findBestDepthCapableFormat(for: device) {
+                // CRITICAL iPhone 15 Pro Fix:
+                // `.photo` preset forces the 48MP format whose `supportedDepthDataFormats` is EMPTY []!
+                // Switching to `.inputPriority` + selecting a depth-capable 4:3 format unlocks TRUE
+                // iPhone 15 Pro LiDAR + Stereo / TrueDepth live streaming AND native `CIDepthBlurEffect`!
+                self.session.sessionPreset = .inputPriority
+                do {
+                    try device.lockForConfiguration()
+                    device.activeFormat = depthFormat
                     self.selectBestHardwareDepthFormat(for: device)
-                }
-
-                // Enable native iPhone 15 Pro hardware Apple Log ONLY when Apple Log profile is chosen & supported
-                if wantHardwareAppleLog, device.activeFormat.supportedColorSpaces.contains(.appleLog) {
-                    device.activeColorSpace = .appleLog
-                    hwAppleLog = true
-                } else if device.activeFormat.supportedColorSpaces.contains(.P3_D65) {
-                    device.activeColorSpace = .P3_D65
-                } else {
-                    device.activeColorSpace = .sRGB
-                }
-
-                if mode == .video,
-                   let range = device.activeFormat.videoSupportedFrameRateRanges.max(by: { $0.maxFrameRate < $1.maxFrameRate }) {
-                    let clampedFPS = min(Double(fps.rawValue), range.maxFrameRate)
-                    let safeFPS = max(range.minFrameRate, clampedFPS)
-                    let dur = CMTime(value: 1, timescale: CMTimeScale(round(safeFPS)))
-                    device.activeVideoMinFrameDuration = dur
-                    device.activeVideoMaxFrameDuration = dur
-                } else {
+                    if device.activeFormat.supportedColorSpaces.contains(.P3_D65) {
+                        device.activeColorSpace = .P3_D65
+                    } else {
+                        device.activeColorSpace = .sRGB
+                    }
                     device.activeVideoMinFrameDuration = .invalid
                     device.activeVideoMaxFrameDuration = .invalid
+                    device.unlockForConfiguration()
+                } catch {}
+
+                if let maxDims = depthFormat.supportedMaxPhotoDimensions.max(by: {
+                    ($0.width * $0.height) < ($1.width * $1.height)
+                }) {
+                    self.photoOutput.maxPhotoDimensions = maxDims
                 }
 
-                device.unlockForConfiguration()
-            } catch {}
+                let enableDepth = self.photoOutput.isDepthDataDeliverySupported
+                self.photoOutput.isDepthDataDeliveryEnabled = enableDepth
+                self.photoOutput.isPortraitEffectsMatteDeliveryEnabled = enableDepth && self.photoOutput.isPortraitEffectsMatteDeliverySupported
+                self.configureDepthConnection(enabled: true, mirrored: self.isUsingFrontCamera && self.mirrorFrontCamera)
+                self.session.commitConfiguration()
 
-            DispatchQueue.main.async {
-                self.isHardwareAppleLogActive = hwAppleLog
-                self.syncRenderState()
+                DispatchQueue.main.async {
+                    self.isHardwareAppleLogActive = false
+                    self.syncRenderState()
+                }
+            } else {
+                // Standard Photo (48MP / ProRAW) or 4K 24/30/60fps Video: turn depth OFF for max sharpness & 0% lag
+                self.photoOutput.isDepthDataDeliveryEnabled = false
+                self.photoOutput.isPortraitEffectsMatteDeliveryEnabled = false
+                self.configureDepthConnection(enabled: false, mirrored: false)
+
+                let targetPreset: AVCaptureSession.Preset
+                if mode == .photo || mode == .portrait {
+                    targetPreset = .photo
+                } else if res == .uhd4K, self.session.canSetSessionPreset(.hd4K3840x2160) {
+                    targetPreset = .hd4K3840x2160
+                } else {
+                    targetPreset = .hd1920x1080
+                }
+
+                if self.session.sessionPreset != targetPreset, self.session.canSetSessionPreset(targetPreset) {
+                    self.session.sessionPreset = targetPreset
+                }
+                if let maxDims = device.activeFormat.supportedMaxPhotoDimensions.max(by: {
+                    ($0.width * $0.height) < ($1.width * $1.height)
+                }) {
+                    self.photoOutput.maxPhotoDimensions = maxDims
+                }
+                self.session.commitConfiguration()
+
+                var hwAppleLog = false
+                do {
+                    try device.lockForConfiguration()
+
+                    // Enable native iPhone 15 Pro hardware Apple Log ONLY when Apple Log profile is chosen & supported
+                    if wantHardwareAppleLog, device.activeFormat.supportedColorSpaces.contains(.appleLog) {
+                        device.activeColorSpace = .appleLog
+                        hwAppleLog = true
+                    } else if device.activeFormat.supportedColorSpaces.contains(.P3_D65) {
+                        device.activeColorSpace = .P3_D65
+                    } else {
+                        device.activeColorSpace = .sRGB
+                    }
+
+                    if mode == .video,
+                       let range = device.activeFormat.videoSupportedFrameRateRanges.max(by: { $0.maxFrameRate < $1.maxFrameRate }) {
+                        let clampedFPS = min(Double(fps.rawValue), range.maxFrameRate)
+                        let safeFPS = max(range.minFrameRate, clampedFPS)
+                        let dur = CMTime(value: 1, timescale: CMTimeScale(round(safeFPS)))
+                        device.activeVideoMinFrameDuration = dur
+                        device.activeVideoMaxFrameDuration = dur
+                    } else {
+                        device.activeVideoMinFrameDuration = .invalid
+                        device.activeVideoMaxFrameDuration = .invalid
+                    }
+
+                    device.unlockForConfiguration()
+                } catch {}
+
+                DispatchQueue.main.async {
+                    self.isHardwareAppleLogActive = hwAppleLog
+                    self.syncRenderState()
+                }
             }
 
             if !self.isUsingFrontCamera {
                 self.applyFocalLength(self.focalLength)
             }
             self.applyVideoStabilization()
+        }
+    }
+
+    /// Finds the optimal 4:3 hardware depth-capable format (LiDAR/Stereo on rear Triple Camera, TrueDepth on front).
+    private func findBestDepthCapableFormat(for device: AVCaptureDevice) -> AVCaptureDevice.Format? {
+        let candidates = device.formats.filter { fmt in
+            guard !fmt.supportedDepthDataFormats.isEmpty else { return false }
+            let dims = CMVideoFormatDescriptionGetDimensions(fmt.formatDescription)
+            let aspect = Double(dims.width) / max(1.0, Double(dims.height))
+            return dims.width >= 1280 && abs(aspect - (4.0 / 3.0)) < 0.08
+        }
+        let pool = candidates.isEmpty ? device.formats.filter { !$0.supportedDepthDataFormats.isEmpty } : candidates
+        return pool.max { a, b in
+            let aDepthW = a.supportedDepthDataFormats.map { CMVideoFormatDescriptionGetDimensions($0.formatDescription).width }.max() ?? 0
+            let bDepthW = b.supportedDepthDataFormats.map { CMVideoFormatDescriptionGetDimensions($0.formatDescription).width }.max() ?? 0
+            if aDepthW != bDepthW { return aDepthW < bDepthW }
+            let aVid = CMVideoFormatDescriptionGetDimensions(a.formatDescription)
+            let bVid = CMVideoFormatDescriptionGetDimensions(b.formatDescription)
+            return (aVid.width * aVid.height) < (bVid.width * bVid.height)
         }
     }
 
@@ -746,19 +804,25 @@ final class CameraManager: NSObject, ObservableObject {
                     conn.isVideoMirrored = nextFront && self.mirrorFrontCamera
                 }
             }
+            if self.captureMode == .portrait, let depthFormat = self.findBestDepthCapableFormat(for: newDevice) {
+                self.session.sessionPreset = .inputPriority
+                do {
+                    try newDevice.lockForConfiguration()
+                    newDevice.activeFormat = depthFormat
+                    self.selectBestHardwareDepthFormat(for: newDevice)
+                    newDevice.unlockForConfiguration()
+                } catch {}
+                if let maxDims = depthFormat.supportedMaxPhotoDimensions.max(by: {
+                    ($0.width * $0.height) < ($1.width * $1.height)
+                }) {
+                    self.photoOutput.maxPhotoDimensions = maxDims
+                }
+            }
             let wantDepthOnFlip = (self.captureMode == .portrait && self.photoOutput.isDepthDataDeliverySupported)
             self.photoOutput.isDepthDataDeliveryEnabled = wantDepthOnFlip
             self.photoOutput.isPortraitEffectsMatteDeliveryEnabled = wantDepthOnFlip && self.photoOutput.isPortraitEffectsMatteDeliverySupported
             self.configureDepthConnection(enabled: self.captureMode == .portrait, mirrored: nextFront && self.mirrorFrontCamera)
             self.session.commitConfiguration()
-
-            if self.captureMode == .portrait {
-                do {
-                    try newDevice.lockForConfiguration()
-                    self.selectBestHardwareDepthFormat(for: newDevice)
-                    newDevice.unlockForConfiguration()
-                } catch {}
-            }
 
             DispatchQueue.main.async {
                 self.isUsingFrontCamera = nextFront

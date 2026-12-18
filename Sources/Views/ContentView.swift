@@ -586,22 +586,22 @@ struct ContentView: View {
                             camera: camera,
                             onOpenSettings: { showSettings = true },
                             onClose: {
-                                withAnimation(.easeOut(duration: 0.16)) { showQuickTools = false }
+                                withAnimation(.easeOut(duration: 0.12)) { showQuickTools = false }
                             }
                         )
                         .padding(.horizontal, 10)
-                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                        .transition(.opacity)
                     }
 
                     if showTonePad {
                         ToneColorPadView(
                             camera: camera,
                             onClose: {
-                                withAnimation(.easeOut(duration: 0.16)) { showTonePad = false }
+                                withAnimation(.easeOut(duration: 0.12)) { showTonePad = false }
                             }
                         )
                         .padding(.horizontal, 10)
-                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                        .transition(.opacity)
                     }
 
                     // Portrait Bokeh Liquid Glass Controls (4 Lens Characters + Simulated f/1.2 - f/8.0)
@@ -853,11 +853,11 @@ struct ContentView: View {
                     camera.triggerCapture()
                 } label: {
                     ZStack {
-                        // Native iOS 26/27 Interactive Liquid Glass Shutter Ring
+                        // Native iOS 26/27 Interactive Liquid Glass Shutter Ring (static outside Metal viewfinder!)
                         Circle()
                             .fill(Color.clear)
                             .frame(width: 74, height: 74)
-                            .liquidGlass(active: false, cornerRadius: 37)
+                            .nativeLiquidGlass(cornerRadius: 37)
                             .overlay(
                                 Circle().strokeBorder(
                                     LinearGradient(

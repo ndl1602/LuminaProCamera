@@ -295,9 +295,10 @@ final class PortraitEngine {
         let dstPtr = dstBase.assumingMemoryBound(to: UInt8.self)
 
         // Realistic physical Depth-of-Field tolerances scaled by fStop (f/1.2 = shallow, f/8.0 = deep)
+        // Slightly generous deadZone keeps the entire subject (face+ears, cup+hand) 100% razor sharp!
         let fNorm = Float(max(0.0, min(1.0, (fStop - 1.2) / 6.8))) // 0 at f/1.2, 1 at f/8.0
-        let deadZone = sceneSpread * (0.11 + 0.24 * fNorm)
-        let falloffSpan = max(0.06, sceneSpread * (0.48 + 0.45 * fNorm))
+        let deadZone = sceneSpread * (0.14 + 0.24 * fNorm)
+        let falloffSpan = max(0.08, sceneSpread * (0.52 + 0.45 * fNorm))
         let invSpan = 1.0 / falloffSpan
 
         for y in 0..<height {
@@ -487,8 +488,8 @@ final class PortraitEngine {
         // Zero jagged cutout, zero white halo, authentic near/mid/far optical depth falloff!
         if let hwCoC {
             let scaledCoC = scaleMask(hwCoC, to: extent)
-            let smoothCoC = gaussianSmooth(scaledCoC, radius: 4.5, extent: extent)
-            let maxRadius = Float(max(2.0, min(extent.width, extent.height) * 0.021 * CGFloat(blurStrength)))
+            let smoothCoC = gaussianSmooth(scaledCoC, radius: 5.0, extent: extent)
+            let maxRadius = Float(max(2.0, min(extent.width, extent.height) * 0.017 * CGFloat(blurStrength)))
 
             let varBlur = CIFilter.maskedVariableBlur()
             varBlur.inputImage = image.clampedToExtent()
@@ -773,7 +774,7 @@ final class PortraitEngine {
         cutBG.maskImage = cleanBGMask
         let bgWithHole = cutBG.outputImage?.cropped(to: workExtent) ?? workImg
 
-        let blurRadius = Float(max(2.0, min(workExtent.width, workExtent.height) * 0.022 * CGFloat(blurStrength)))
+        let blurRadius = Float(max(2.0, min(workExtent.width, workExtent.height) * (useCircularBokeh ? 0.020 : 0.015) * CGFloat(blurStrength)))
 
         // 3. Blur ONLY the background pixels (transparent hole contributes ZERO foreground halo!)
         let blurredPremul: CIImage
