@@ -50,6 +50,7 @@ final class CameraManager: NSObject, ObservableObject {
         didSet { syncRenderState() }
     }
     @Published var portraitSubjectDetected = false
+    @Published var portraitHardwareDepthActive = false
     @Published var videoResolution: VideoResolution = .uhd4K
     @Published var videoFPS: VideoFrameRate = .fps30
     @Published var logProfile: CinemaLogProfile = .off {
@@ -117,6 +118,8 @@ final class CameraManager: NSObject, ObservableObject {
     private let lutQueue = DispatchQueue(label: "com.ndl.procam.lutloader", qos: .userInitiated)
     private let photoOutput = AVCapturePhotoOutput()
     private let videoOutput = AVCaptureVideoDataOutput()
+    private let depthOutput = AVCaptureDepthDataOutput()
+    private let depthOutputQueue = DispatchQueue(label: "com.ndl.procam.depthoutput", qos: .userInteractive)
     private let audioOutput = AVCaptureAudioDataOutput()
     private let audioQueue = DispatchQueue(label: "com.luminapro.camera.audio", qos: .userInitiated)
     private lazy var videoRecorder = VideoRecorder()
@@ -359,10 +362,13 @@ final class CameraManager: NSObject, ObservableObject {
     func toggleMirrorFrontCamera() {
         mirrorFrontCamera.toggle()
         sessionQueue.async { [weak self] in
-            guard let self, self.isUsingFrontCamera,
-                  let conn = self.videoOutput.connection(with: .video),
-                  conn.isVideoMirroringSupported else { return }
-            conn.isVideoMirrored = self.mirrorFrontCamera
+            guard let self, self.isUsingFrontCamera else { return }
+            if let conn = self.videoOutput.connection(with: .video), conn.isVideoMirroringSupported {
+                conn.isVideoMirrored = self.mirrorFrontCamera
+            }
+            if let dConn = self.depthOutput.connection(with: .depthData), dConn.isVideoMirroringSupported {
+                dConn.isVideoMirrored = self.mirrorFrontCamera
+            }
         }
         showToast(mirrorFrontCamera ? "Lật gương Selfie: BẬT" : "Lật gương Selfie: TẮT")
     }
@@ -403,6 +409,7 @@ final class CameraManager: NSObject, ObservableObject {
         } else {
             portraitEngine.reset()
             portraitSubjectDetected = false
+            portraitHardwareDepthActive = false
         }
         syncRenderState()
         reconfigureSessionFormat()
@@ -465,15 +472,21 @@ final class CameraManager: NSObject, ObservableObject {
             if self.session.sessionPreset != targetPreset, self.session.canSetSessionPreset(targetPreset) {
                 self.session.sessionPreset = targetPreset
             }
-            // Only keep hardware Depth Delivery enabled in Portrait photo mode (keeps 4K video pipeline 100% unthrottled!)
+            // Only keep hardware Depth Delivery & live LiDAR/Stereo depth streaming enabled in Portrait mode
+            // (keeps 4K 60fps video pipeline 100% unthrottled!)
             let enableDepth = (mode == .portrait && self.photoOutput.isDepthDataDeliverySupported)
             self.photoOutput.isDepthDataDeliveryEnabled = enableDepth
             self.photoOutput.isPortraitEffectsMatteDeliveryEnabled = enableDepth && self.photoOutput.isPortraitEffectsMatteDeliverySupported
+            self.configureDepthConnection(enabled: mode == .portrait, mirrored: self.isUsingFrontCamera && self.mirrorFrontCamera)
             self.session.commitConfiguration()
 
             var hwAppleLog = false
             do {
                 try device.lockForConfiguration()
+
+                if mode == .portrait {
+                    self.selectBestHardwareDepthFormat(for: device)
+                }
 
                 // Enable native iPhone 15 Pro hardware Apple Log ONLY when Apple Log profile is chosen & supported
                 if wantHardwareAppleLog, device.activeFormat.supportedColorSpaces.contains(.appleLog) {
@@ -626,6 +639,15 @@ final class CameraManager: NSObject, ObservableObject {
                 }
             }
 
+            // Depth Data Output (True Hardware LiDAR / Stereo / TrueDepth live streaming in Portrait Mode!)
+            self.depthOutput.isFilteringEnabled = true
+            self.depthOutput.alwaysDiscardsLateDepthData = true
+            self.depthOutput.setDelegate(self, callbackQueue: self.depthOutputQueue)
+            if self.session.canAddOutput(self.depthOutput) {
+                self.session.addOutput(self.depthOutput)
+            }
+            self.configureDepthConnection(enabled: false, mirrored: false)
+
             // Audio Input & Output (for LUT Video Recording)
             if let mic = AVCaptureDevice.default(for: .audio),
                let micInput = try? AVCaptureDeviceInput(device: mic),
@@ -723,7 +745,16 @@ final class CameraManager: NSObject, ObservableObject {
             let wantDepthOnFlip = (self.captureMode == .portrait && self.photoOutput.isDepthDataDeliverySupported)
             self.photoOutput.isDepthDataDeliveryEnabled = wantDepthOnFlip
             self.photoOutput.isPortraitEffectsMatteDeliveryEnabled = wantDepthOnFlip && self.photoOutput.isPortraitEffectsMatteDeliverySupported
+            self.configureDepthConnection(enabled: self.captureMode == .portrait, mirrored: nextFront && self.mirrorFrontCamera)
             self.session.commitConfiguration()
+
+            if self.captureMode == .portrait {
+                do {
+                    try newDevice.lockForConfiguration()
+                    self.selectBestHardwareDepthFormat(for: newDevice)
+                    newDevice.unlockForConfiguration()
+                } catch {}
+            }
 
             DispatchQueue.main.async {
                 self.isUsingFrontCamera = nextFront
@@ -848,9 +879,47 @@ final class CameraManager: NSObject, ObservableObject {
         currentDevice?.videoZoomFactor ?? 1.0
     }
 
+    /// Aligns AVCaptureDepthDataOutput connection orientation & mirroring with live video preview.
+    private func configureDepthConnection(enabled: Bool, mirrored: Bool) {
+        guard let conn = depthOutput.connection(with: .depthData) else { return }
+        conn.isEnabled = enabled
+        if conn.isVideoRotationAngleSupported(90) {
+            conn.videoRotationAngle = 90
+        }
+        if conn.isVideoMirroringSupported {
+            conn.isVideoMirrored = mirrored
+        }
+    }
+
+    /// Selects the highest-resolution hardware Disparity (preferred) or Depth format supported by the active device format.
+    private func selectBestHardwareDepthFormat(for device: AVCaptureDevice) {
+        let supported = device.activeFormat.supportedDepthDataFormats
+        guard !supported.isEmpty else { return }
+        let preferredDisparity = supported
+            .filter {
+                let sub = CMFormatDescriptionGetMediaSubType($0.formatDescription)
+                return sub == kCVPixelFormatType_DisparityFloat16 || sub == kCVPixelFormatType_DisparityFloat32
+            }
+            .max {
+                CMVideoFormatDescriptionGetDimensions($0.formatDescription).width
+                    < CMVideoFormatDescriptionGetDimensions($1.formatDescription).width
+            }
+        let best = preferredDisparity ?? supported.max {
+            CMVideoFormatDescriptionGetDimensions($0.formatDescription).width
+                < CMVideoFormatDescriptionGetDimensions($1.formatDescription).width
+        }
+        if let best {
+            device.activeDepthDataFormat = best
+        }
+    }
+
     // MARK: - Tap to Focus & Exposure
 
     func focusAt(normalizedPoint: CGPoint, lockAEAF: Bool = false) {
+        // Sync physical Portrait depth plane to the exact tapped subject in viewfinder!
+        let viewfinderTopLeft = CGPoint(x: 1.0 - normalizedPoint.y, y: normalizedPoint.x)
+        portraitEngine.setManualFocusPoint(viewfinderTopLeft: viewfinderTopLeft)
+
         DispatchQueue.main.async {
             self.focusIndicatorPoint = normalizedPoint
             self.isAEAFSecured = lockAEAF
@@ -1280,8 +1349,10 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapture
             : fullInputImage
 
         if isPortrait && !compareOrig {
-            portraitEngine.updateLiveMaskAsync(from: pixelBuffer) { [weak self] detected in
+            portraitEngine.updateTrackedFaceRect(aiDirector.trackedFaceRect)
+            portraitEngine.updateLiveMaskAsync(from: pixelBuffer) { [weak self] detected, isHW in
                 self?.portraitSubjectDetected = detected
+                self?.portraitHardwareDepthActive = isHW
             }
         }
 
@@ -1460,17 +1531,9 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
         let shutterText = dur > 0 ? (dur >= 0.5 ? String(format: "%.1fs", dur) : "1/\(max(1, Int(round(1.0 / dur))))") : "1/120"
         let lutTitle = (profile != .off) ? profile.rawValue : selectedLUT.name
 
-        let focusBox: CGRect? = {
-            if let face = aiDirector.trackedFaceRect {
-                return face
-            }
-            if let pt = focusIndicatorPoint {
-                let cx = max(0.15, min(0.85, 1.0 - pt.y))
-                let cy = max(0.15, min(0.85, 1.0 - pt.x))
-                return CGRect(x: cx - 0.15, y: cy - 0.15, width: 0.30, height: 0.30)
-            }
-            return CGRect(x: 0.35, y: 0.35, width: 0.30, height: 0.30)
-        }()
+        let capturedDepth = photo.depthData
+        let capturedMatte = photo.portraitEffectsMatte
+        let focusBox = portraitEngine.activeFocusRectCoreImage()
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
@@ -1479,6 +1542,8 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
                     self.portraitEngine.renderCapturedPortraitBokeh(
                         image: img,
                         photoFileData: fileData,
+                        capturedDepthData: capturedDepth,
+                        portraitMatte: capturedMatte,
                         focusRectNormalized: focusBox,
                         fStop: fStop,
                         style: lensStyle
@@ -1575,6 +1640,30 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
                     }
                 }
             }
+        }
+    }
+}
+
+// MARK: - Live Hardware LiDAR / Stereo / TrueDepth Streaming Delegate
+
+extension CameraManager: AVCaptureDepthDataOutputDelegate {
+    func depthDataOutput(
+        _ output: AVCaptureDepthDataOutput,
+        didOutput depthData: AVDepthData,
+        timestamp: CMTime,
+        connection: AVCaptureConnection
+    ) {
+        stateLock.lock()
+        let isPortrait = renderIsPortrait
+        let fStop = renderPortraitAperture
+        let compareOrig = renderCompareOriginal
+        stateLock.unlock()
+
+        guard isPortrait && !compareOrig else { return }
+
+        portraitEngine.updateLiveDepth(depthData, fStop: fStop) { [weak self] detected, isHW in
+            self?.portraitSubjectDetected = detected
+            self?.portraitHardwareDepthActive = isHW
         }
     }
 }

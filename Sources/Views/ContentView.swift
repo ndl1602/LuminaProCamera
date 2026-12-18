@@ -496,9 +496,15 @@ struct ContentView: View {
                                 Circle()
                                     .fill(camera.portraitSubjectDetected ? Color.black : goldTint)
                                     .frame(width: 5.5, height: 5.5)
-                                Text(camera.portraitSubjectDetected ? "XÓA PHÔNG • \(camera.portraitLensStyle.rawValue.uppercased())" : "CHÂN DUNG • ĐƯA CHỦ THỂ VÀO")
-                                    .font(.system(size: 8.5, weight: .black, design: .rounded))
-                                    .foregroundStyle(camera.portraitSubjectDetected ? .black : goldTint)
+                                Text(
+                                    camera.portraitHardwareDepthActive
+                                        ? "LiDAR DEPTH • \(camera.portraitLensStyle.rawValue.uppercased())"
+                                        : (camera.portraitSubjectDetected
+                                            ? "XÓA PHÔNG • \(camera.portraitLensStyle.rawValue.uppercased())"
+                                            : "CHÂN DUNG • CHẠM CHỦ THỂ")
+                                )
+                                .font(.system(size: 8.5, weight: .black, design: .rounded))
+                                .foregroundStyle(camera.portraitSubjectDetected ? .black : goldTint)
                             }
                             .padding(.horizontal, 9)
                             .padding(.vertical, 4)
