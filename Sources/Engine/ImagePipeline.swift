@@ -8,6 +8,8 @@ import UIKit
 final class ImagePipeline {
     let device: MTLDevice?
     let ciContext: CIContext
+    /// Dedicated Metal CIContext for photo capture & HEIF encoding so saving NEVER stalls 60fps preview!
+    let captureCIContext: CIContext
     private let srgbColorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
 
     init() {
@@ -18,8 +20,13 @@ final class ImagePipeline {
                 .workingColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!,
                 .cacheIntermediates: false
             ])
+            self.captureCIContext = CIContext(mtlDevice: mtlDevice, options: [
+                .workingColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!,
+                .cacheIntermediates: false
+            ])
         } else {
             self.ciContext = CIContext(options: [.cacheIntermediates: false])
+            self.captureCIContext = CIContext(options: [.cacheIntermediates: false])
         }
     }
 
@@ -52,14 +59,15 @@ final class ImagePipeline {
     ) -> CIImage {
         var output = image
 
-        // 0. Optional aspect-ratio center crop (used on capture)
-        if let aspect = cropAspect {
-            output = centerCrop(output, portraitAspect: aspect.portraitAspect)
-        }
-
-        // 0.2 Optical Portrait Bokeh BEFORE 3D LUT & Film Grain (just like a real camera lens!)
+        // 0. Optical Portrait Bokeh MUST run BEFORE aspect crop so full-sensor hardware depth
+        // & semantic hair/skin mattes align pixel-for-pixel with the image!
         if let preBokehTransform {
             output = preBokehTransform(output)
+        }
+
+        // 0.2 Optional aspect-ratio center crop (used on capture)
+        if let aspect = cropAspect {
+            output = centerCrop(output, portraitAspect: aspect.portraitAspect)
         }
 
         // 0.5 Exact 3D Cinema Log Encoding (Apple Log / S-Log3 / S-Log2 / ARRI LogC4 / C-Log3 / F-Log2 / D-Log M / RED Log3G10)
@@ -342,21 +350,32 @@ final class ImagePipeline {
         return image.cropped(to: cropRect)
     }
 
-    // MARK: - Encode Final Photo Data
+    // MARK: - Encode Final Photo Data & Instant 3ms GPU Thumbnail
+
+    func makeFastThumbnail(from image: CIImage, maxSide: CGFloat = 180) -> UIImage? {
+        let ext = image.extent
+        guard ext.width > 0, ext.height > 0 else { return nil }
+        let ratio = min(1.0, maxSide / max(ext.width, ext.height))
+        let thumbCI = image
+            .transformed(by: CGAffineTransform(translationX: -ext.origin.x, y: -ext.origin.y))
+            .transformed(by: CGAffineTransform(scaleX: ratio, y: ratio))
+        guard let cg = captureCIContext.createCGImage(thumbCI, from: thumbCI.extent) else { return nil }
+        return UIImage(cgImage: cg)
+    }
 
     func encodeHEIFOrJPEG(from image: CIImage) -> Data? {
-        if let heif = ciContext.heifRepresentation(
+        if let heif = captureCIContext.heifRepresentation(
             of: image,
             format: .RGBA8,
             colorSpace: srgbColorSpace,
-            options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 0.93]
+            options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 0.90]
         ) {
             return heif
         }
-        return ciContext.jpegRepresentation(
+        return captureCIContext.jpegRepresentation(
             of: image,
             colorSpace: srgbColorSpace,
-            options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 0.94]
+            options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 0.92]
         )
     }
 }

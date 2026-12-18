@@ -65,6 +65,8 @@ struct ZoomDialControlView: View {
             .simultaneousGesture(
                 DragGesture(minimumDistance: 7)
                     .onChanged { value in
+                        // Portrait Mode uses exact hardware LiDAR Depth lenses (24mm 1x, 48mm 2x, 77mm 3x)
+                        guard camera.captureMode != .portrait else { return }
                         if !isDraggingWheel {
                             collapseWorkItem?.cancel()
                             dragStartLogZoom = log2(max(minZoom, camera.displayZoom))
@@ -114,16 +116,24 @@ struct ZoomDialControlView: View {
 
     // MARK: - Compact Liquid Glass Pill Bar (Tap to glide OR Swipe anywhere to open Ruler!)
 
+    private var visiblePresets: [FocalLengthOption] {
+        camera.captureMode == .portrait ? [.mm24, .mm48, .mm77] : FocalLengthOption.allCases
+    }
+
     private var compactPillBar: some View {
         HStack(spacing: 3) {
-            ForEach(FocalLengthOption.allCases) { lens in
+            ForEach(visiblePresets) { lens in
                 let targetZ = lens.relativeZoomFrom1x
                 let isNearest = isClosestPreset(lens)
                 Button {
                     camera.setFocalLength(lens)
                     UISelectionFeedbackGenerator().selectionChanged()
                 } label: {
-                    Text(pillLabel(for: lens, isNearest: isNearest, targetZoom: targetZ))
+                    Text(
+                        camera.captureMode == .portrait
+                            ? (lens == .mm24 ? "1× 24mm" : (lens == .mm48 ? "2× 48mm" : "3× 77mm"))
+                            : pillLabel(for: lens, isNearest: isNearest, targetZoom: targetZ)
+                    )
                         .font(.system(size: 11, weight: isNearest ? .black : .semibold, design: .rounded))
                         .foregroundStyle(isNearest ? .black : .white.opacity(0.92))
                         .padding(.horizontal, isNearest ? 9.5 : 7.5)

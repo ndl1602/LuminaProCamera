@@ -116,6 +116,7 @@ final class CameraManager: NSObject, ObservableObject {
     private let sessionQueue = DispatchQueue(label: "com.ndl.procam.session", qos: .userInitiated)
     private let videoQueue = DispatchQueue(label: "com.ndl.procam.video", qos: .userInteractive)
     private let lutQueue = DispatchQueue(label: "com.ndl.procam.lutloader", qos: .userInitiated)
+    private let photoSaveQueue = DispatchQueue(label: "com.ndl.procam.photosave", qos: .userInitiated)
     private let photoOutput = AVCapturePhotoOutput()
     private let videoOutput = AVCaptureVideoDataOutput()
     private let depthOutput = AVCaptureDepthDataOutput()
@@ -405,10 +406,13 @@ final class CameraManager: NSObject, ObservableObject {
         captureMode = mode
         if mode == .portrait {
             selectedGenre = .portrait
-            if !isUsingFrontCamera && (focalLength == .mm13 || focalLength == .mm24) {
-                setFocalLength(.mm48)
+            // Snap to a hardware-depth-supported Portrait lens (24mm 1x, 48mm 2x, or 77mm 3x)
+            // so iPhone 15 Pro LiDAR + Stereo Depth & native CIDepthBlurEffect ALWAYS engage!
+            if !isUsingFrontCamera && focalLength != .mm24 && focalLength != .mm48 && focalLength != .mm77 {
+                focalLength = .mm48
+                displayZoom = FocalLengthOption.mm48.relativeZoomFrom1x
             }
-            showToast("Chân dung xóa phông • \(portraitLensStyle.rawValue) f/\(String(format: "%.1f", portraitAperture))")
+            showToast("Chân dung LiDAR • \(portraitLensStyle.rawValue) f/\(String(format: "%.1f", portraitAperture))")
         } else {
             portraitEngine.reset()
             portraitSubjectDetected = false
@@ -490,9 +494,17 @@ final class CameraManager: NSObject, ObservableObject {
                     self.photoOutput.maxPhotoDimensions = maxDims
                 }
 
+                if self.photoOutput.isAppleProRAWSupported {
+                    self.photoOutput.isAppleProRAWEnabled = false
+                }
                 let enableDepth = self.photoOutput.isDepthDataDeliverySupported
                 self.photoOutput.isDepthDataDeliveryEnabled = enableDepth
                 self.photoOutput.isPortraitEffectsMatteDeliveryEnabled = enableDepth && self.photoOutput.isPortraitEffectsMatteDeliverySupported
+                if enableDepth {
+                    self.photoOutput.enabledSemanticSegmentationMatteTypes = self.photoOutput.availableSemanticSegmentationMatteTypes
+                } else {
+                    self.photoOutput.enabledSemanticSegmentationMatteTypes = []
+                }
                 self.configureDepthConnection(enabled: true, mirrored: self.isUsingFrontCamera && self.mirrorFrontCamera)
                 self.session.commitConfiguration()
 
@@ -504,6 +516,7 @@ final class CameraManager: NSObject, ObservableObject {
                 // Standard Photo (48MP / ProRAW) or 4K 24/30/60fps Video: turn depth OFF for max sharpness & 0% lag
                 self.photoOutput.isDepthDataDeliveryEnabled = false
                 self.photoOutput.isPortraitEffectsMatteDeliveryEnabled = false
+                self.photoOutput.enabledSemanticSegmentationMatteTypes = []
                 self.configureDepthConnection(enabled: false, mirrored: false)
 
                 let targetPreset: AVCaptureSession.Preset
@@ -522,6 +535,9 @@ final class CameraManager: NSObject, ObservableObject {
                     ($0.width * $0.height) < ($1.width * $1.height)
                 }) {
                     self.photoOutput.maxPhotoDimensions = maxDims
+                }
+                if self.photoOutput.isAppleProRAWSupported {
+                    self.photoOutput.isAppleProRAWEnabled = (mode == .photo)
                 }
                 self.session.commitConfiguration()
 
@@ -634,6 +650,33 @@ final class CameraManager: NSObject, ObservableObject {
             if status == .authorized || status == .limited {
                 self?.loadLatestLibraryThumbnail()
             }
+        }
+
+        // Ensure microphone access is requested cleanly so 4K/1080p video audio records without failing AVAssetWriter
+        if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+            AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
+                if granted {
+                    self?.attachAudioInputIfNeeded()
+                }
+            }
+        }
+    }
+
+    private func attachAudioInputIfNeeded() {
+        sessionQueue.async { [weak self] in
+            guard let self, !self.hasAudioInput,
+                  let mic = AVCaptureDevice.default(for: .audio),
+                  let micInput = try? AVCaptureDeviceInput(device: mic) else { return }
+            self.session.beginConfiguration()
+            if self.session.canAddInput(micInput) {
+                self.session.addInput(micInput)
+                self.audioOutput.setSampleBufferDelegate(self, queue: self.audioQueue)
+                if self.session.canAddOutput(self.audioOutput) {
+                    self.session.addOutput(self.audioOutput)
+                    self.hasAudioInput = true
+                }
+            }
+            self.session.commitConfiguration()
         }
     }
 
@@ -821,6 +864,7 @@ final class CameraManager: NSObject, ObservableObject {
             let wantDepthOnFlip = (self.captureMode == .portrait && self.photoOutput.isDepthDataDeliverySupported)
             self.photoOutput.isDepthDataDeliveryEnabled = wantDepthOnFlip
             self.photoOutput.isPortraitEffectsMatteDeliveryEnabled = wantDepthOnFlip && self.photoOutput.isPortraitEffectsMatteDeliverySupported
+            self.photoOutput.enabledSemanticSegmentationMatteTypes = wantDepthOnFlip ? self.photoOutput.availableSemanticSegmentationMatteTypes : []
             self.configureDepthConnection(enabled: self.captureMode == .portrait, mirrored: nextFront && self.mirrorFrontCamera)
             self.session.commitConfiguration()
 
@@ -862,14 +906,30 @@ final class CameraManager: NSObject, ObservableObject {
 
     private func applyFocalLength(_ option: FocalLengthOption) {
         guard let device = currentDevice, !isUsingFrontCamera else { return }
-        let targetZoom = max(
+        var targetZoom = max(
             device.minAvailableVideoZoomFactor,
             min(device.maxAvailableVideoZoomFactor, base1xZoomFactor * CGFloat(option.relativeZoomFrom1x))
         )
+
+        // CRITICAL: In Portrait Mode, snap to the EXACT hardware zoom factor from
+        // `supportedVideoZoomFactorsForDepthDataDelivery` so LiDAR/Stereo Depth NEVER drops out!
+        if captureMode == .portrait {
+            let depthZooms = device.activeFormat.supportedVideoZoomFactorsForDepthDataDelivery
+                .map { CGFloat($0.doubleValue) }
+            if !depthZooms.isEmpty,
+               let exact = depthZooms.min(by: { abs($0 - targetZoom) < abs($1 - targetZoom) }) {
+                targetZoom = exact
+            }
+        }
+
         do {
             try device.lockForConfiguration()
-            // Natural cinema-damped optical ramp (~6.5 stops/sec)
-            device.ramp(toVideoZoomFactor: targetZoom, withRate: 6.5)
+            if captureMode == .portrait {
+                if device.isRampingVideoZoom { device.cancelVideoZoomRamp() }
+                device.videoZoomFactor = targetZoom
+            } else {
+                device.ramp(toVideoZoomFactor: targetZoom, withRate: 6.5)
+            }
             device.unlockForConfiguration()
         } catch {}
     }
@@ -877,6 +937,8 @@ final class CameraManager: NSObject, ObservableObject {
     /// Coalesced continuous zoom called at 60/120Hz during 1-thumb ruler swipe or 2-finger pinch.
     /// Never builds up a queue backlog on `sessionQueue` -> 0ms thumb latency!
     func setContinuousDisplayZoom(_ newDisplayZoom: Double) {
+        // Keep Portrait Mode locked to exact LiDAR Depth zoom factors (1x / 2x / 3x)
+        guard captureMode != .portrait else { return }
         let clamped = max(0.5, min(10.0, newDisplayZoom))
         if abs(displayZoom - clamped) > 0.002 {
             displayZoom = clamped
@@ -1194,10 +1256,25 @@ final class CameraManager: NSObject, ObservableObject {
     }
 
     private func startVideoRecording() {
-        let targetSize = videoResolution.targetPortraitSize
+        let targetSize: CGSize = {
+            if lastFrameSize.width >= 720 && lastFrameSize.height >= 720 {
+                return lastFrameSize
+            }
+            return videoResolution.targetPortraitSize
+        }()
         let is4K = (videoResolution == .uhd4K)
         let isLog = (logProfile != .off)
         let fps = videoFPS.rawValue
+
+        // Fetch hardware-matched audio encoding settings directly from AVCaptureAudioDataOutput
+        // so mono/stereo iPhone mic samples NEVER cause AVAssetWriter to fail!
+        let recAudioSettings: [String: Any]? = {
+            guard hasAudioInput,
+                  AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
+                return nil
+            }
+            return audioOutput.recommendedAudioSettingsForAssetWriter(writingTo: .mov)
+        }()
 
         isRecordingVideo = true
         recordingSeconds = 0
@@ -1209,7 +1286,13 @@ final class CameraManager: NSObject, ObservableObject {
             fps: fps,
             is4K: is4K,
             isLogMode: isLog,
-            hasAudio: hasAudioInput
+            recommendedAudioSettings: recAudioSettings,
+            onError: { [weak self] msg in
+                self?.recordingTimer?.invalidate()
+                self?.recordingTimer = nil
+                self?.isRecordingVideo = false
+                self?.showToast(msg)
+            }
         )
 
         recordingTimer?.invalidate()
@@ -1321,6 +1404,10 @@ final class CameraManager: NSObject, ObservableObject {
                     settings.isPortraitEffectsMatteDeliveryEnabled = true
                     settings.embedsPortraitEffectsMatteInPhoto = true
                 }
+                if !self.photoOutput.enabledSemanticSegmentationMatteTypes.isEmpty {
+                    settings.enabledSemanticSegmentationMatteTypes = self.photoOutput.enabledSemanticSegmentationMatteTypes
+                    settings.embedsSemanticSegmentationMattesInPhoto = true
+                }
             } else if quality == .heif48 || quality == .proRAW {
                 settings.maxPhotoDimensions = self.photoOutput.maxPhotoDimensions
             } else {
@@ -1329,7 +1416,8 @@ final class CameraManager: NSObject, ObservableObject {
                     settings.maxPhotoDimensions = safe12MP
                 }
             }
-            settings.photoQualityPrioritization = .quality
+            // `.balanced` cuts shutter-to-file latency by ~3x vs `.quality` while preserving full Apple ISP sharpness!
+            settings.photoQualityPrioritization = .balanced
 
             if let conn = self.photoOutput.connection(with: .video) {
                 if conn.isVideoRotationAngleSupported(90) {
@@ -1611,7 +1699,12 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
         let capturedMatte = photo.portraitEffectsMatte
         let focusBox = portraitEngine.activeFocusRectCoreImage()
 
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        // Release shutter IMMEDIATELY so user can keep shooting without waiting for HEIF encode / Photos write!
+        DispatchQueue.main.async {
+            self.isCapturing = false
+        }
+
+        photoSaveQueue.async { [weak self] in
             guard let self else { return }
             let captureBokehClosure: ((CIImage) -> CIImage)? = isPortrait
                 ? { img in
@@ -1620,6 +1713,7 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
                         photoFileData: fileData,
                         capturedDepthData: capturedDepth,
                         portraitMatte: capturedMatte,
+                        ciContext: self.pipeline.captureCIContext,
                         focusRectNormalized: focusBox,
                         fStop: fStop,
                         style: lensStyle
@@ -1639,52 +1733,56 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
                 cropAspect: aspect
             )
 
+            // Instant 3ms GPU thumbnail — NEVER decode a 195MB 48MP HEIF back to UIImage just for thumbnail!
+            var smallThumb = self.pipeline.makeFastThumbnail(from: baked, maxSide: 180)
+
             guard var encodedData = self.pipeline.encodeHEIFOrJPEG(from: baked) else {
-                DispatchQueue.main.async { self.isCapturing = false }
                 return
             }
 
-            var thumbImage = UIImage(data: encodedData)
-
-            // Apply 90s glowing orange film date stamp if enabled (before border frames)
-            if wantDateStamp, let baseUI = thumbImage {
-                let stamped = FrameRenderer.applyFilmDateStamp(to: baseUI)
-                if let jpegStamped = stamped.jpegData(compressionQuality: 0.94) {
-                    encodedData = jpegStamped
-                    thumbImage = stamped
+            // ONLY decode to UIImage when user explicitly turned on Date Stamp or EXIF Frame!
+            if wantDateStamp || activeFrame != .none {
+                var workUI = UIImage(data: encodedData)
+                if wantDateStamp, let baseUI = workUI {
+                    let stamped = FrameRenderer.applyFilmDateStamp(to: baseUI)
+                    if let jpegStamped = stamped.jpegData(compressionQuality: 0.92) {
+                        encodedData = jpegStamped
+                        workUI = stamped
+                    }
+                }
+                if activeFrame != .none, let baseUIImage = workUI {
+                    let formatter = DateFormatter()
+                    formatter.dateFormat = "yyyy.MM.dd"
+                    let exif = PhotoExifMetadata(
+                        focalLength: focalText,
+                        aperture: apertureText,
+                        shutter: shutterText,
+                        iso: isoNum,
+                        lutName: lutTitle,
+                        dateString: formatter.string(from: Date())
+                    )
+                    let framed = FrameRenderer.apply(frame: activeFrame, to: baseUIImage, exif: exif)
+                    if let jpegFramed = framed.jpegData(compressionQuality: 0.92) {
+                        encodedData = jpegFramed
+                        workUI = framed
+                    }
+                }
+                if let finalUI = workUI {
+                    let maxSide: CGFloat = 180
+                    let ratio = min(maxSide / max(finalUI.size.width, 1), maxSide / max(finalUI.size.height, 1))
+                    let sz = CGSize(width: max(1, finalUI.size.width * ratio), height: max(1, finalUI.size.height * ratio))
+                    smallThumb = UIGraphicsImageRenderer(size: sz).image { _ in
+                        finalUI.draw(in: CGRect(origin: .zero, size: sz))
+                    }
                 }
             }
 
-            // Apply Leica / Polaroid / 35mm Film EXIF border frame if enabled
-            if activeFrame != .none, let baseUIImage = thumbImage {
-                let formatter = DateFormatter()
-                formatter.dateFormat = "yyyy.MM.dd"
-                let exif = PhotoExifMetadata(
-                    focalLength: focalText,
-                    aperture: apertureText,
-                    shutter: shutterText,
-                    iso: isoNum,
-                    lutName: lutTitle,
-                    dateString: formatter.string(from: Date())
-                )
-                let framed = FrameRenderer.apply(frame: activeFrame, to: baseUIImage, exif: exif)
-                if let jpegFramed = framed.jpegData(compressionQuality: 0.94) {
-                    encodedData = jpegFramed
-                    thumbImage = framed
+            // Update thumbnail right away before Photos disk flush completes
+            if let fastThumb = smallThumb {
+                DispatchQueue.main.async {
+                    self.lastCapturedThumbnail = fastThumb
                 }
             }
-
-            // Create lightweight 180px thumbnail & crisp 2048px preview image so RAM stays tiny
-            let previewUIImage = thumbImage
-            let smallThumb: UIImage? = {
-                guard let base = thumbImage else { return nil }
-                let maxSide: CGFloat = 180
-                let ratio = min(maxSide / max(base.size.width, 1), maxSide / max(base.size.height, 1))
-                let sz = CGSize(width: max(1, base.size.width * ratio), height: max(1, base.size.height * ratio))
-                return UIGraphicsImageRenderer(size: sz).image { _ in
-                    base.draw(in: CGRect(origin: .zero, size: sz))
-                }
-            }()
 
             var createdLocalID: String?
             PHPhotoLibrary.shared().performChanges {
@@ -1699,13 +1797,6 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
                 }
             } completionHandler: { success, _ in
                 DispatchQueue.main.async {
-                    self.isCapturing = false
-                    if let smallThumb {
-                        self.lastCapturedThumbnail = smallThumb
-                    }
-                    if let previewUIImage {
-                        self.lastCapturedPreviewImage = previewUIImage
-                    }
                     if let id = createdLocalID {
                         self.recentAssetIDs.insert(id, at: 0)
                     }

@@ -4,10 +4,12 @@ import Metal
 import Photos
 import UIKit
 
-/// Zero-Lag GPU 4K / 1080p HEVC Video Recorder:
-/// - Dedicated Metal `CIContext` isolated from the live viewfinder (ZERO GPU lock contention!).
-/// - Atomic backpressure drop guard (`isRenderingFrame`) so 4K frames NEVER pile up into stutter/lag!
-/// - Direct zero-copy `CVPixelBuffer` fast path when recording clean ungraded video!
+/// Rock-Solid 4K / 1080p HEVC Video Recorder for iPhone 15 Pro:
+/// - Uses `AVCaptureAudioDataOutput.recommendedAudioSettingsForAssetWriter(writingTo: .mov)`
+///   so mono/stereo mic sample rates NEVER fail `AVAssetWriter`!
+/// - Dedicated Metal `CIContext` isolated from live viewfinder (ZERO GPU contention).
+/// - Atomic backpressure drop guard (`isBusyEncodingFrame`) + zero-copy raw buffer fast path.
+/// - Clear error diagnostics if anything fails; saves reliably to Photos Library every time.
 final class VideoRecorder {
     private var assetWriter: AVAssetWriter?
     private var videoInput: AVAssetWriterInput?
@@ -23,7 +25,8 @@ final class VideoRecorder {
     private var isBusyEncodingFrame = false
     private var sessionStarted = false
     private var isWriting = false
-    private var videoSize: CGSize = CGSize(width: 2160, height: 3840)
+    private var framesWritten: Int = 0
+    private var videoSize: CGSize = CGSize(width: 1080, height: 1920)
 
     init() {
         if let mtl = MTLCreateSystemDefaultDevice() {
@@ -42,7 +45,8 @@ final class VideoRecorder {
         fps: Int,
         is4K: Bool,
         isLogMode: Bool,
-        hasAudio: Bool
+        recommendedAudioSettings: [String: Any]?,
+        onError: ((String) -> Void)? = nil
     ) {
         writerQueue.async { [weak self] in
             guard let self, !self.isWriting else { return }
@@ -53,17 +57,22 @@ final class VideoRecorder {
 
             let prefix = isLogMode ? "NDLProCam_LOG" : "NDLProCam"
             let url = FileManager.default.temporaryDirectory
-                .appendingPathComponent("\(prefix)_\(Int(Date().timeIntervalSince1970)).mov")
+                .appendingPathComponent("\(prefix)_\(Int(Date().timeIntervalSince1970))_\(UUID().uuidString.prefix(4)).mov")
             try? FileManager.default.removeItem(at: url)
 
-            guard let writer = try? AVAssetWriter(outputURL: url, fileType: .mov) else { return }
+            let writer: AVAssetWriter
+            do {
+                writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+            } catch {
+                DispatchQueue.main.async { onError?("Không thể khởi tạo ghi hình: \(error.localizedDescription)") }
+                return
+            }
 
-            // Balanced high-quality HEVC bitrates that Apple's hardware encoder handles smoothly with zero drop
             let bitrate: Int
             if is4K {
-                bitrate = fps >= 60 ? 42_000_000 : (isLogMode ? 36_000_000 : 30_000_000)
+                bitrate = fps >= 60 ? 38_000_000 : (isLogMode ? 32_000_000 : 28_000_000)
             } else {
-                bitrate = fps >= 60 ? 20_000_000 : 14_000_000
+                bitrate = fps >= 60 ? 18_000_000 : 12_000_000
             }
 
             let videoSettings: [String: Any] = [
@@ -73,7 +82,7 @@ final class VideoRecorder {
                 AVVideoCompressionPropertiesKey: [
                     AVVideoAverageBitRateKey: bitrate,
                     AVVideoExpectedSourceFrameRateKey: fps,
-                    AVVideoAllowFrameReorderingKey: false // Zero B-frame latency for silky real-time encoding!
+                    AVVideoAllowFrameReorderingKey: false
                 ]
             ]
 
@@ -91,18 +100,16 @@ final class VideoRecorder {
                 sourcePixelBufferAttributes: sourceAttrs
             )
 
-            if writer.canAdd(vInput) {
-                writer.add(vInput)
+            guard writer.canAdd(vInput) else {
+                DispatchQueue.main.async { onError?("Không thể thêm luồng Video HEVC") }
+                return
             }
+            writer.add(vInput)
 
+            // CRITICAL FIX: Use hardware-matched `recommendedAudioSettingsForAssetWriter` (or nil if mic unavailable)
+            // Never hardcode stereo 2ch/48kHz which causes AVAssetWriter to fail immediately on iPhone mono mic!
             var aInput: AVAssetWriterInput?
-            if hasAudio {
-                let audioSettings: [String: Any] = [
-                    AVFormatIDKey: kAudioFormatMPEG4AAC,
-                    AVSampleRateKey: 48000,
-                    AVNumberOfChannelsKey: 2,
-                    AVEncoderBitRateKey: 160_000
-                ]
+            if let audioSettings = recommendedAudioSettings {
                 let input = AVAssetWriterInput(mediaType: .audio, outputSettings: audioSettings)
                 input.expectsMediaDataInRealTime = true
                 if writer.canAdd(input) {
@@ -111,13 +118,19 @@ final class VideoRecorder {
                 }
             }
 
-            writer.startWriting()
+            guard writer.startWriting() else {
+                let errMsg = writer.error?.localizedDescription ?? "AVAssetWriter failed to start"
+                DispatchQueue.main.async { onError?("Lỗi bắt đầu quay: \(errMsg)") }
+                return
+            }
+
             self.assetWriter = writer
             self.videoInput = vInput
             self.audioInput = aInput
             self.pixelBufferAdaptor = adaptor
             self.outputURL = url
             self.sessionStarted = false
+            self.framesWritten = 0
             self.isWriting = true
         }
     }
@@ -129,7 +142,6 @@ final class VideoRecorder {
         gradedImage: CIImage?,
         timestamp: CMTime
     ) {
-        // Non-blocking backpressure check: never let 4K frames pile up and choke preview!
         busyLock.lock()
         if isBusyEncodingFrame {
             busyLock.unlock()
@@ -162,7 +174,9 @@ final class VideoRecorder {
             if let rawBuffer, gradedImage == nil,
                CVPixelBufferGetWidth(rawBuffer) == Int(self.videoSize.width),
                CVPixelBufferGetHeight(rawBuffer) == Int(self.videoSize.height) {
-                adaptor.append(rawBuffer, withPresentationTime: timestamp)
+                if adaptor.append(rawBuffer, withPresentationTime: timestamp) {
+                    self.framesWritten += 1
+                }
                 return
             }
 
@@ -201,7 +215,9 @@ final class VideoRecorder {
                     bounds: CGRect(origin: .zero, size: self.videoSize),
                     colorSpace: self.colorSpace
                 )
-                adaptor.append(pixelBuffer, withPresentationTime: timestamp)
+                if adaptor.append(pixelBuffer, withPresentationTime: timestamp) {
+                    self.framesWritten += 1
+                }
             }
         }
     }
@@ -224,32 +240,55 @@ final class VideoRecorder {
                 return
             }
 
+            let hadFrames = self.sessionStarted && self.framesWritten > 0
             self.isWriting = false
+
+            if !hadFrames {
+                writer.cancelWriting()
+                self.cleanupWriterState()
+                try? FileManager.default.removeItem(at: url)
+                DispatchQueue.main.async { completion(false, "Video quá ngắn, hãy giữ quay lâu hơn 1 giây") }
+                return
+            }
+
             self.videoInput?.markAsFinished()
             self.audioInput?.markAsFinished()
 
             writer.finishWriting { [weak self] in
-                self?.assetWriter = nil
-                self?.videoInput = nil
-                self?.audioInput = nil
-                self?.pixelBufferAdaptor = nil
-                self?.sessionStarted = false
+                let status = writer.status
+                let errDesc = writer.error?.localizedDescription ?? "Lỗi mã hóa"
+                self?.cleanupWriterState()
 
-                guard writer.status == .completed else {
+                guard status == .completed, FileManager.default.fileExists(atPath: url.path) else {
                     try? FileManager.default.removeItem(at: url)
-                    DispatchQueue.main.async { completion(false, "Lỗi xuất video") }
+                    DispatchQueue.main.async { completion(false, "Lỗi xuất video: \(errDesc)") }
                     return
                 }
 
                 PHPhotoLibrary.shared().performChanges {
                     PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: url)
-                } completionHandler: { success, _ in
+                } completionHandler: { success, saveError in
                     try? FileManager.default.removeItem(at: url)
                     DispatchQueue.main.async {
-                        completion(success, success ? "Đã lưu Video \(label)" : "Cần cấp quyền Thư viện Ảnh")
+                        if success {
+                            completion(true, "Đã lưu Video \(label)")
+                        } else {
+                            let msg = saveError?.localizedDescription ?? "Cần cấp quyền Thư viện Ảnh"
+                            completion(false, "Lỗi lưu video: \(msg)")
+                        }
                     }
                 }
             }
         }
+    }
+
+    private func cleanupWriterState() {
+        assetWriter = nil
+        videoInput = nil
+        audioInput = nil
+        pixelBufferAdaptor = nil
+        outputURL = nil
+        sessionStarted = false
+        framesWritten = 0
     }
 }

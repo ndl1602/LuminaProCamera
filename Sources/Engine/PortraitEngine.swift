@@ -489,7 +489,7 @@ final class PortraitEngine {
         if let hwCoC {
             let scaledCoC = scaleMask(hwCoC, to: extent)
             let smoothCoC = gaussianSmooth(scaledCoC, radius: 5.0, extent: extent)
-            let maxRadius = Float(max(2.0, min(extent.width, extent.height) * 0.017 * CGFloat(blurStrength)))
+            let maxRadius = Float(max(2.0, min(extent.width, extent.height) * 0.015 * CGFloat(blurStrength)))
 
             let varBlur = CIFilter.maskedVariableBlur()
             varBlur.inputImage = image.clampedToExtent()
@@ -501,27 +501,18 @@ final class PortraitEngine {
             }
         }
 
-        // FALLBACK PATH (e.g. 13mm ultra-wide without LiDAR): Halo-Free Premultiplied Background Blur!
-        guard let visionMask else { return image }
-        let scaledMask = scaleMask(visionMask, to: extent)
-        let naturalMask = softNaturalMask(scaledMask, in: extent, featherRadius: 2.2)
-
-        return applyHaloFreeMaskedBlur(
-            image: image,
-            subjectMask: naturalMask,
-            blurStrength: blurStrength,
-            useCircularBokeh: false,
-            style: style
-        )
+        // Never flash a low-res Vision cutout onto live preview while hardware depth locks in!
+        return image
     }
 
-    // MARK: - 4. HIGH-RES CAPTURE PORTRAIT (NATIVE APPLE CIDepthBlurEffect + HALO-FREE FALLBACK)
+    // MARK: - 4. HIGH-RES CAPTURE PORTRAIT (OFFICIAL APPLE depthBlurEffectFilter + SEMANTIC MATTES)
 
     func renderCapturedPortraitBokeh(
         image: CIImage,
         photoFileData: Data?,
         capturedDepthData: AVDepthData?,
         portraitMatte: AVPortraitEffectsMatte?,
+        ciContext: CIContext,
         focusRectNormalized: CGRect?,
         fStop: Double,
         style: PortraitLensStyle
@@ -531,7 +522,30 @@ final class PortraitEngine {
 
         let focusRect = focusRectNormalized ?? activeFocusRectCoreImage()
 
-        // 1. PRIMARY: True Apple iPhone 15 Pro Hardware LiDAR + Stereo Depth (`CIDepthBlurEffect`)
+        // 1. GOLD STANDARD: Apple's Official `CIContext.depthBlurEffectFilter(forImageData:options:)`
+        // Automatically loads iPhone 15 Pro's LiDAR/Stereo Disparity + Portrait Effects Matte +
+        // Semantic Hair/Skin/Teeth Mattes + Camera Calibration Intrinsics — 100% native iPhone Portrait quality!
+        if let data = photoFileData,
+           let officialFilter = ciContext.depthBlurEffectFilter(forImageData: data, options: nil) {
+            let effectiveAperture = Float(max(1.4, min(16.0, fStop / max(0.85, style.blurMultiplier))))
+            if officialFilter.inputKeys.contains("inputAperture") {
+                officialFilter.setValue(effectiveAperture, forKey: "inputAperture")
+            }
+            if officialFilter.inputKeys.contains("inputFocusRect") {
+                let focusVec = CIVector(
+                    x: focusRect.minX,
+                    y: focusRect.minY,
+                    z: focusRect.width,
+                    w: focusRect.height
+                )
+                officialFilter.setValue(focusVec, forKey: "inputFocusRect")
+            }
+            if let out = officialFilter.outputImage?.cropped(to: extent) {
+                return out
+            }
+        }
+
+        // 2. SECONDARY: Manual `CIDepthBlurEffect` with captured AVDepthData + Matte
         if let hardwareResult = applyNativeCIDepthBlurEffect(
             mainImage: image,
             fileData: photoFileData,
@@ -544,7 +558,7 @@ final class PortraitEngine {
             return hardwareResult
         }
 
-        // 2. SECONDARY: Direct Hardware AVDepthData CoC Map -> Progressive `CIMaskedVariableBlur`
+        // 3. TERTIARY: Direct Hardware AVDepthData CoC Map -> Progressive `CIMaskedVariableBlur`
         if let depthData = capturedDepthData,
            let depthCoCResult = applyCapturedDepthCoCBokeh(
                mainImage: image,
@@ -555,7 +569,7 @@ final class PortraitEngine {
             return depthCoCResult
         }
 
-        // 3. UNIVERSAL FALLBACK (13mm ultra-wide / lenses without depth): Focus-Aware Halo-Free Optical Bokeh
+        // 4. UNIVERSAL FALLBACK (only if device/lens had zero hardware depth): Focus-Aware Halo-Free Optical Bokeh
         return applyHaloFreeVisionCaptureBokeh(
             image: image,
             focusTopLeft: activeFocusTopLeft(),
