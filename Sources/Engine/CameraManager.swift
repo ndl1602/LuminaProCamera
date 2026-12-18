@@ -915,7 +915,6 @@ final class CameraManager: NSObject, ObservableObject {
         // `supportedVideoZoomFactorsForDepthDataDelivery` so LiDAR/Stereo Depth NEVER drops out!
         if captureMode == .portrait {
             let depthZooms = device.activeFormat.supportedVideoZoomFactorsForDepthDataDelivery
-                .map { CGFloat($0.doubleValue) }
             if !depthZooms.isEmpty,
                let exact = depthZooms.min(by: { abs($0 - targetZoom) < abs($1 - targetZoom) }) {
                 targetZoom = exact
