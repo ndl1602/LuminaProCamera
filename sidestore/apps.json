@@ -17,6 +17,15 @@
       "category": "photo-video",
       "versions": [
         {
+          "version": "3.7.0",
+          "buildVersion": "18",
+          "date": "2026-12-18T11:18:00Z",
+          "localizedDescription": "Fix supportedVideoZoomFactorsForDepthDataDelivery CGFloat type in CameraManager",
+          "downloadURL": "https://github.com/ndl1602/LuminaProCamera/releases/download/v3.7.0/NDLProCam.ipa",
+          "size": 8111679,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "3.6.0",
           "buildVersion": "17",
           "date": "2026-12-18T11:01:26Z",
@@ -95,15 +104,6 @@
           "localizedDescription": "Merge branch 'main' of https://github.com/ndl1602/LuminaProCamera",
           "downloadURL": "https://github.com/ndl1602/LuminaProCamera/releases/download/v2.5.0/NDLProCam.ipa",
           "size": 6071735,
-          "minOSVersion": "17.0"
-        },
-        {
-          "version": "2.4.0",
-          "buildVersion": "8",
-          "date": "2026-12-16T14:03:00Z",
-          "localizedDescription": "Merge branch 'main' of https://github.com/ndl1602/LuminaProCamera",
-          "downloadURL": "https://github.com/ndl1602/LuminaProCamera/releases/download/v2.4.0/NDLProCam.ipa",
-          "size": 6057737,
           "minOSVersion": "17.0"
         }
       ],
