@@ -361,16 +361,19 @@ final class CameraManager: NSObject, ObservableObject {
 
     func toggleMirrorFrontCamera() {
         mirrorFrontCamera.toggle()
+        savePreferences()
         sessionQueue.async { [weak self] in
             guard let self, self.isUsingFrontCamera else { return }
             if let conn = self.videoOutput.connection(with: .video), conn.isVideoMirroringSupported {
+                conn.automaticallyAdjustsVideoMirroring = false
                 conn.isVideoMirrored = self.mirrorFrontCamera
             }
             if let dConn = self.depthOutput.connection(with: .depthData), dConn.isVideoMirroringSupported {
+                dConn.automaticallyAdjustsVideoMirroring = false
                 dConn.isVideoMirrored = self.mirrorFrontCamera
             }
         }
-        showToast(mirrorFrontCamera ? "Lật gương Selfie: BẬT" : "Lật gương Selfie: TẮT")
+        showToast(mirrorFrontCamera ? "Ảnh Selfie: Đúng chiều như gương (BẬT)" : "Ảnh Selfie: Chiều ngược thật (TẮT)")
     }
 
     private func applyVideoStabilization() {
@@ -739,6 +742,7 @@ final class CameraManager: NSObject, ObservableObject {
                     conn.videoRotationAngle = 90
                 }
                 if conn.isVideoMirroringSupported {
+                    conn.automaticallyAdjustsVideoMirroring = false
                     conn.isVideoMirrored = nextFront && self.mirrorFrontCamera
                 }
             }
@@ -887,6 +891,7 @@ final class CameraManager: NSObject, ObservableObject {
             conn.videoRotationAngle = 90
         }
         if conn.isVideoMirroringSupported {
+            conn.automaticallyAdjustsVideoMirroring = false
             conn.isVideoMirrored = mirrored
         }
     }
@@ -1210,6 +1215,8 @@ final class CameraManager: NSObject, ObservableObject {
 
         let quality = captureQuality
         let flash = flashMode
+        let isFront = isUsingFrontCamera
+        let wantMirror = mirrorFrontCamera
 
         sessionQueue.async { [weak self] in
             guard let self else { return }
@@ -1260,9 +1267,14 @@ final class CameraManager: NSObject, ObservableObject {
             }
             settings.photoQualityPrioritization = .quality
 
-            if let conn = self.photoOutput.connection(with: .video),
-               conn.isVideoRotationAngleSupported(90) {
-                conn.videoRotationAngle = 90
+            if let conn = self.photoOutput.connection(with: .video) {
+                if conn.isVideoRotationAngleSupported(90) {
+                    conn.videoRotationAngle = 90
+                }
+                if conn.isVideoMirroringSupported {
+                    conn.automaticallyAdjustsVideoMirroring = false
+                    conn.isVideoMirrored = isFront && wantMirror
+                }
             }
 
             self.pendingRawData = nil
